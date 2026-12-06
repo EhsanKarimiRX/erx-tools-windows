@@ -2,31 +2,31 @@
 //!
 //! Thin by design: validate input, call `runtime`, shape the result.
 //! Dialogs run on the Rust side (the webview needs no permissions beyond
-//! `core:default`). The passphrase lives ONLY in `VaultState`: React gets
-//! the words for display, `vault_encrypt_file` never receives words, and
-//! only `vault_decrypt_file` receives what the user typed. Heavy work runs
-//! in `spawn_blocking`; progress streams through a channel.
+//! `core:default`). Generated words go to the UI for display. A direct
+//! transfer uses only an ID and keeps its passphrase in Rust. Heavy work
+//! runs in `spawn_blocking`; progress streams through a channel.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde::{Deserialize, Serialize};
-use tauri::State;
 use tauri::ipc::Channel;
+use tauri::{Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use zeroize::Zeroizing;
 
-use super::engine::EncryptSettings;
+use super::engine::{DecryptWords, EncryptSettings};
 use super::error::VaultError;
 use super::kdf::KdfParams;
 use super::parts::PartSize;
-use super::passphrase::{PassphraseError, PassphraseSession, strength};
+use super::passphrase::{PassphraseError, PassphraseSession, normalize_passphrase, strength};
 use super::runtime::{
     BusyGuard, DecryptJob, DecryptOutcome, EncryptJob, EncryptOutcome, Phase, VaultEvent,
     cached_kdf, parse_part_size, plan_decrypt, plan_encrypt, resolve_out_dir, run_decrypt,
     run_encrypt,
 };
+use super::transfer::{self, Transfer};
 use crate::tools::ToolError;
 use crate::tools::notes::clipboard::NotesClipboardState;
 
@@ -35,9 +35,21 @@ use crate::tools::notes::clipboard::NotesClipboardState;
 #[derive(Default)]
 pub struct VaultState {
     session: Arc<Mutex<PassphraseSession>>,
+    transfer: Arc<Mutex<Transfer>>,
     cancel: Arc<AtomicBool>,
     busy: Arc<AtomicBool>,
     kdf: Arc<Mutex<Option<KdfParams>>>,
+}
+
+#[cfg(windows)]
+pub fn init(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        transfer::watch_session_lock(&window, &app.state::<VaultState>().transfer);
+    }
+}
+
+pub(crate) fn clear_transfer(app: &tauri::AppHandle) {
+    transfer::lock(&app.state::<VaultState>().transfer).clear();
 }
 
 impl VaultState {
@@ -196,6 +208,18 @@ pub fn vault_clear_passphrase(
     check_window(&window)?;
     let mut session = state.lock_session()?;
     session.clear();
+    transfer::lock(&state.transfer).clear();
+    Ok(())
+}
+
+#[tauri::command]
+pub fn vault_discard_transfer(
+    window: tauri::Window,
+    state: State<'_, VaultState>,
+    transfer_id: String,
+) -> Result<(), ToolError> {
+    check_window(&window)?;
+    transfer::lock(&state.transfer).discard(&transfer_id);
     Ok(())
 }
 
@@ -346,6 +370,8 @@ pub struct EncryptRequestDto {
     pub compress: bool,
     pub overwrite: bool,
     pub verify: bool,
+    #[serde(default)]
+    pub keep_for_decrypt: bool,
 }
 
 #[derive(Serialize)]
@@ -356,6 +382,7 @@ pub struct EncryptResultDto {
     pub input_bytes: u64,
     pub output_bytes: u64,
     pub verified: bool,
+    pub transfer_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -364,7 +391,8 @@ pub struct DecryptRequestDto {
     pub first_part: String,
     pub output_dir: Option<String>,
     /// The words exactly as the user typed them.
-    pub words: String,
+    pub words: Option<String>,
+    pub transfer_id: Option<String>,
     pub overwrite: bool,
 }
 
@@ -379,7 +407,7 @@ pub struct DecryptResultDto {
 fn encrypt_blocking(
     request: EncryptRequestDto,
     part_size: PartSize,
-    passphrase: Zeroizing<String>,
+    passphrase: &str,
     cancel: Arc<AtomicBool>,
     kdf_cache: Arc<Mutex<Option<KdfParams>>>,
     channel: Channel<VaultEvent>,
@@ -409,7 +437,7 @@ fn encrypt_blocking(
         overwrite: request.overwrite,
         verify: request.verify,
     };
-    run_encrypt(&job, &passphrase, &settings, &cancel, &mut send)
+    run_encrypt(&job, passphrase, &settings, &cancel, &mut send)
 }
 
 fn decrypt_blocking(
@@ -432,7 +460,7 @@ fn decrypt_blocking(
         out_dir,
         overwrite,
     };
-    run_decrypt(&job, &words, &cancel, &mut send)
+    run_decrypt(&job, DecryptWords::Normalized(words), &cancel, &mut send)
 }
 
 /// Encrypts a file with the confirmed passphrase of the current session.
@@ -448,14 +476,19 @@ pub async fn vault_encrypt_file(
     check_window(&window)?;
     let busy = BusyGuard::acquire(&state.busy).ok_or_else(|| user_error(VaultError::Busy))?;
     state.cancel.store(false, Ordering::SeqCst);
-    let part_size = parse_part_size(&request.part_size).ok_or_else(unknown_part_size)?;
-    let passphrase = {
+    let (generation, passphrase) = {
         let session = state.lock_session()?;
-        session.normalized_for_kdf().map_err(passphrase_error)?
+        let generation = transfer::lock(&state.transfer).begin(request.keep_for_decrypt);
+        (
+            generation,
+            session.normalized_for_kdf().map_err(passphrase_error)?,
+        )
     };
+    let part_size = parse_part_size(&request.part_size).ok_or_else(unknown_part_size)?;
     let cancel = Arc::clone(&state.cancel);
     let kdf_cache = Arc::clone(&state.kdf);
     let session = Arc::clone(&state.session);
+    let transfer = Arc::clone(&state.transfer);
 
     let task = tauri::async_runtime::spawn_blocking(move || {
         // Released when the work ends.
@@ -463,19 +496,30 @@ pub async fn vault_encrypt_file(
         let outcome = encrypt_blocking(
             request,
             part_size,
-            passphrase,
-            cancel,
+            &passphrase,
+            Arc::clone(&cancel),
             kdf_cache,
             on_progress,
         )?;
-        if matches!(outcome, EncryptOutcome::Done { .. })
+        let mut transfer_id = None;
+        if let EncryptOutcome::Done { parts, .. } = &outcome
             && let Ok(mut session) = session.lock()
         {
             session.clear();
+            if let Some(generation) = generation
+                && let Some(first) = parts.first()
+                && !cancel.load(Ordering::SeqCst)
+            {
+                transfer_id = transfer::lock(&transfer).keep_after_success(
+                    generation,
+                    path_text(first),
+                    passphrase,
+                );
+            }
         }
-        Ok::<_, VaultError>(outcome)
+        Ok::<_, VaultError>((outcome, transfer_id))
     });
-    let outcome = task
+    let (outcome, transfer_id) = task
         .await
         .map_err(|error| ToolError::Internal(error.to_string()))?
         .map_err(user_error)?;
@@ -487,6 +531,7 @@ pub async fn vault_encrypt_file(
             input_bytes: 0,
             output_bytes: 0,
             verified: false,
+            transfer_id: None,
         }),
         EncryptOutcome::Done {
             parts,
@@ -499,12 +544,12 @@ pub async fn vault_encrypt_file(
             input_bytes,
             output_bytes,
             verified,
+            transfer_id,
         }),
     }
 }
 
-/// Decrypts the file set starting at the first part, using the words the
-/// user typed.
+/// Decrypts using typed words or consumes a one-time transfer for this file.
 #[tauri::command]
 pub async fn vault_decrypt_file(
     window: tauri::Window,
@@ -519,9 +564,22 @@ pub async fn vault_decrypt_file(
         first_part,
         output_dir,
         words,
+        transfer_id,
         overwrite,
     } = request;
-    let words = Zeroizing::new(words);
+    let words = if let Some(id) = transfer_id {
+        transfer::lock(&state.transfer)
+            .take(&id, &first_part)
+            .ok_or_else(|| {
+                ToolError::Internal(
+                "The transferred passphrase is no longer available. Enter the words to try again."
+                    .into(),
+            )
+            })?
+    } else {
+        let typed = Zeroizing::new(words.unwrap_or_default());
+        normalize_passphrase(&typed)
+    };
     let cancel = Arc::clone(&state.cancel);
 
     let task = tauri::async_runtime::spawn_blocking(move || {

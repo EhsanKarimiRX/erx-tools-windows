@@ -93,6 +93,7 @@ The part header is not a security feature. It only lets the app give a friendly 
 - Words come from the EFF Large Wordlist (7776 words, CC BY 3.0 US, dice numbers removed). Each word is worth about 12.9 bits.
 - The words are drawn with Windows randomness and rejection sampling (no modulo bias). All words in one passphrase are different. A word position can be replaced at most 3 times; a replaced word is not shown again in the same session. After the user confirms that the words are saved, the passphrase is frozen.
 - The words are created and kept in the Rust code. The web page receives them only to display them and never sends them back for encryption.
+- If selected before encryption, a successful operation can make its passphrase available in Rust for one decryption of that output. The Decrypt view receives the file path and a one-time ID. Rust consumes the transfer at the start of decryption and wipes the passphrase after deriving the key. Leaving Vault, locking Windows or Secure Notes, or closing the app discards an unused transfer.
 - Keys and passphrase buffers are wiped from memory when they are no longer needed.
 - Copy words uses the Windows clipboard with the history and cloud-sync exclusion formats. The app clears its own copy after about 30 seconds. Other apps can read the current clipboard while the words are there.
 

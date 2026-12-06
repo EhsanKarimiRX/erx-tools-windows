@@ -36,6 +36,7 @@ pub mod parts;
 pub mod passphrase;
 pub mod runtime;
 pub mod space;
+mod transfer;
 pub mod verify;
 pub mod wordlist;
 

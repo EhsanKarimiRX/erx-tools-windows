@@ -9,11 +9,8 @@ The v0.5 line plan: from v0.5.4 to v0.5.9; after that v0.6.0.
 ## v0.5.4 — Tock (passwords and screen protection)
 
 ### Phase 2: Passphrase transfer and Copy (Quantum Resistance Vault)
-- **Direct transfer.** Whenever an in-app destination exists, transfer words between ERX Tools views without writing them to the system clipboard.
-- **Copy for other apps.** Keep it.
-- **Native Windows clipboard.** Set exclusion formats for clipboard history and cloud-sync.
-- **Automatic clearing.** Clear the app's copy after about 30 seconds.
-- Definition of done: test with Win+V and cloud clipboard that the words were not recorded in history.
+- **Pending Windows clipboard check.** With disposable words, use Copy words, verify an external app can paste them before the 30-second expiry, then verify the app's copy expires. Check that Win+V and cloud clipboard omit the words.
+- **Pending Windows lifecycle check.** Manually check cancellation and failure during encryption, and verify that leaving Vault, locking Windows or Secure Notes, or closing the app discards an unused transfer.
 
 ### Phase 3: Screen capture protection (Quantum Resistance Vault)
 - **Enable.** Turn on Windows capture protection before Vault shows the words or opens the passphrase selection UI.

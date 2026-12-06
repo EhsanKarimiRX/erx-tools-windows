@@ -5,13 +5,14 @@ import OperationStatus from "./OperationStatus";
 import OutputFolder from "./OutputFolder";
 import PassphraseSection from "./PassphraseSection";
 import { useVaultProgress } from "./progress";
-import type { EncryptPlan, EncryptResult, PartSizeId } from "./types";
+import type { DecryptTransfer, EncryptPlan, EncryptResult, PartSizeId } from "./types";
 import { PART_SIZE_OPTIONS, errorText, formatBytes } from "./types";
 
 interface EncryptPanelProps {
   /** False while the other tab is shown (the panel stays mounted). */
   active: boolean;
   onBusyChange: (busy: boolean) => void;
+  onOpenInDecrypt: (transfer: DecryptTransfer) => void;
 }
 
 /** Both drop boxes show the highlight while something is dragged over the
@@ -25,12 +26,17 @@ function listFiles(paths: string[]): string {
 }
 
 /** Encrypt tab: choose a file, options, passphrase, run with progress. */
-export default function EncryptPanel({ active, onBusyChange }: EncryptPanelProps) {
+export default function EncryptPanel({
+  active,
+  onBusyChange,
+  onOpenInDecrypt,
+}: EncryptPanelProps) {
   const [sourcePath, setSourcePath] = useState<string | null>(null);
   const [outputDir, setOutputDir] = useState<string | null>(null);
   const [partSize, setPartSize] = useState<PartSizeId>("off");
   const [compress, setCompress] = useState(true);
   const [verify, setVerify] = useState(false);
+  const [keepForDecrypt, setKeepForDecrypt] = useState(false);
   const [overwrite, setOverwrite] = useState(false);
   const [plan, setPlan] = useState<EncryptPlan | null>(null);
   const [planError, setPlanError] = useState<string | null>(null);
@@ -136,6 +142,7 @@ export default function EncryptPanel({ active, onBusyChange }: EncryptPanelProps
           compress,
           overwrite,
           verify,
+          keepForDecrypt,
         },
       });
       if (outcome.cancelled) {
@@ -178,11 +185,16 @@ export default function EncryptPanel({ active, onBusyChange }: EncryptPanelProps
   };
 
   const startOver = () => {
+    const transferId = result?.transferId;
+    if (transferId) {
+      void invoke("vault_discard_transfer", { transferId }).catch(() => undefined);
+    }
     setSourcePath(null);
     setPlan(null);
     setPlanError(null);
     setOutputDir(null);
     setOverwrite(false);
+    setKeepForDecrypt(false);
     setResult(null);
     setMessage(null);
     setNotice(null);
@@ -204,6 +216,7 @@ export default function EncryptPanel({ active, onBusyChange }: EncryptPanelProps
 
   if (result !== null) {
     const first = result.parts[0];
+    const transferId = result.transferId;
     return (
       <div className="vt-panel" hidden={!active}>
         <div className="vt-card vt-done">
@@ -220,11 +233,27 @@ export default function EncryptPanel({ active, onBusyChange }: EncryptPanelProps
               ? "Checked after writing: the new file decrypts correctly."
               : "The new file was not checked after writing."}
           </p>
+          {keepForDecrypt && transferId === null && (
+            <p className="vt-note">Direct transfer is unavailable. Enter the words in Decrypt.</p>
+          )}
           <p className="vt-note">
             Your original file was not changed or deleted. Keep the passphrase safe:
             without it the file cannot be opened.
           </p>
           <div className="vt-actions">
+            {first !== undefined && transferId !== null && (
+              <button
+                type="button"
+                className="button-primary"
+                onClick={() => {
+                  setKeepForDecrypt(false);
+                  setResult({ ...result, transferId: null });
+                  onOpenInDecrypt({ id: transferId, firstPart: first });
+                }}
+              >
+                Open in Decrypt
+              </button>
+            )}
             {first !== undefined && (
               <button
                 type="button"
@@ -454,21 +483,31 @@ export default function EncryptPanel({ active, onBusyChange }: EncryptPanelProps
                 onCancel={() => void cancel()}
               />
             ) : (
-              <div className="vt-actions">
-                <button
-                  type="button"
-                  className="button-primary"
-                  onClick={() => void run()}
-                  disabled={!canEncrypt}
-                >
-                  Encrypt file
-                </button>
-                {!confirmed && (
-                  <span className="vt-note">
-                    Generate a passphrase and confirm that you saved it to continue.
-                  </span>
-                )}
-              </div>
+              <>
+                <label className="vt-check">
+                  <input
+                    type="checkbox"
+                    checked={keepForDecrypt}
+                    onChange={(event) => setKeepForDecrypt(event.target.checked)}
+                  />
+                  Keep the passphrase in memory to decrypt this output once
+                </label>
+                <div className="vt-actions">
+                  <button
+                    type="button"
+                    className="button-primary"
+                    onClick={() => void run()}
+                    disabled={!canEncrypt}
+                  >
+                    Encrypt file
+                  </button>
+                  {!confirmed && (
+                    <span className="vt-note">
+                      Generate a passphrase and confirm that you saved it to continue.
+                    </span>
+                  )}
+                </div>
+              </>
             )}
             {notice !== null && <p className="vt-note">{notice}</p>}
             {message !== null && (

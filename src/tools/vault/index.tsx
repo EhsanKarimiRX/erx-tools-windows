@@ -2,22 +2,29 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import DecryptPanel from "./DecryptPanel";
 import EncryptPanel from "./EncryptPanel";
+import type { DecryptTransfer } from "./types";
 import "./vault.css";
 
 type Mode = "encrypt" | "decrypt";
 
 /** Quantum Resistance Vault: encrypt large files with a passphrase of random
  * words, and decrypt them again. All crypto runs in Rust; this screen only
- * shows state. Both tabs stay mounted so nothing is lost when switching. */
+ * shows state. The decryption form is reset when an encrypted file is handed over. */
 export default function Vault() {
   const [mode, setMode] = useState<Mode>("encrypt");
   const [busy, setBusy] = useState(false);
+  const [transfer, setTransfer] = useState<DecryptTransfer | null>(null);
   const busyRef = useRef(false);
 
   const handleBusy = useCallback((value: boolean) => {
     busyRef.current = value;
     setBusy(value);
   }, []);
+
+  function openInDecrypt(next: DecryptTransfer) {
+    setTransfer(next);
+    setMode("decrypt");
+  }
 
   // Leaving the tool: stop a running operation and wipe the passphrase.
   useEffect(() => {
@@ -58,8 +65,17 @@ export default function Vault() {
           Decrypt
         </button>
       </div>
-      <EncryptPanel active={mode === "encrypt"} onBusyChange={handleBusy} />
-      <DecryptPanel active={mode === "decrypt"} onBusyChange={handleBusy} />
+      <EncryptPanel
+        active={mode === "encrypt"}
+        onBusyChange={handleBusy}
+        onOpenInDecrypt={openInDecrypt}
+      />
+      <DecryptPanel
+        key={transfer?.id}
+        active={mode === "decrypt"}
+        onBusyChange={handleBusy}
+        transfer={transfer}
+      />
     </div>
   );
 }

@@ -4,18 +4,20 @@ import DropZone from "../../shared/DropZone";
 import OperationStatus from "./OperationStatus";
 import OutputFolder from "./OutputFolder";
 import { useVaultProgress } from "./progress";
-import type { DecryptPlan, DecryptResult } from "./types";
+import type { DecryptPlan, DecryptResult, DecryptTransfer } from "./types";
 import { errorText, formatBytes } from "./types";
 
 interface DecryptPanelProps {
   /** False while the other tab is shown (the panel stays mounted). */
   active: boolean;
   onBusyChange: (busy: boolean) => void;
+  transfer: DecryptTransfer | null;
 }
 
 /** Decrypt tab: choose the first part, type the words, run with progress. */
-export default function DecryptPanel({ active, onBusyChange }: DecryptPanelProps) {
-  const [firstPart, setFirstPart] = useState<string | null>(null);
+export default function DecryptPanel({ active, onBusyChange, transfer }: DecryptPanelProps) {
+  const [firstPart, setFirstPart] = useState(transfer?.firstPart ?? null);
+  const [transferId, setTransferId] = useState(transfer?.id ?? null);
   const [outputDir, setOutputDir] = useState<string | null>(null);
   const [overwrite, setOverwrite] = useState(false);
   const [plan, setPlan] = useState<DecryptPlan | null>(null);
@@ -29,12 +31,16 @@ export default function DecryptPanel({ active, onBusyChange }: DecryptPanelProps
   const { view, start, reset } = useVaultProgress();
 
   const chooseFile = useCallback((path: string) => {
+    if (transferId !== null) {
+      void invoke("vault_discard_transfer", { transferId }).catch(() => undefined);
+      setTransferId(null);
+    }
     setFirstPart(path);
     setOverwrite(false);
     setResult(null);
     setMessage(null);
     setNotice(null);
-  }, []);
+  }, [transferId]);
 
   const browse = useCallback(async () => {
     try {
@@ -92,11 +98,12 @@ export default function DecryptPanel({ active, onBusyChange }: DecryptPanelProps
     setCancelling(false);
     setMessage(null);
     setNotice(null);
+    const credentials = transferId === null ? { words } : { transferId };
     const channel = start();
     try {
       const outcome = await invoke<DecryptResult>("vault_decrypt_file", {
         onProgress: channel,
-        request: { firstPart, outputDir, words, overwrite },
+        request: { firstPart, outputDir, overwrite, ...credentials },
       });
       if (outcome.cancelled) {
         setNotice("Cancelled. No files were created.");
@@ -109,6 +116,7 @@ export default function DecryptPanel({ active, onBusyChange }: DecryptPanelProps
       // The words stay, so a typing mistake can be fixed.
       setMessage(errorText(problem));
     } finally {
+      setTransferId(null);
       setRunning(false);
       setCancelling(false);
       onBusyChange(false);
@@ -136,6 +144,10 @@ export default function DecryptPanel({ active, onBusyChange }: DecryptPanelProps
   };
 
   const startOver = () => {
+    if (transferId !== null) {
+      void invoke("vault_discard_transfer", { transferId }).catch(() => undefined);
+      setTransferId(null);
+    }
     setFirstPart(null);
     setPlan(null);
     setPlanError(null);
@@ -151,7 +163,10 @@ export default function DecryptPanel({ active, onBusyChange }: DecryptPanelProps
   const shownPlan = hasFile ? plan : null;
   const blockedByExisting = false;
   const canDecrypt =
-    shownPlan !== null && words.trim() !== "" && !running && !blockedByExisting;
+    shownPlan !== null &&
+    (transferId !== null || words.trim() !== "") &&
+    !running &&
+    !blockedByExisting;
 
   if (result !== null) {
     return (
@@ -244,26 +259,32 @@ export default function DecryptPanel({ active, onBusyChange }: DecryptPanelProps
       {hasFile && shownPlan !== null && (
         <>
           <section className="vt-card">
-            <h2 className="vt-card-title">2. Enter the passphrase</h2>
-            <label className="vt-label" htmlFor="vt-words">
-              The words of your passphrase
-            </label>
-            <textarea
-              id="vt-words"
-              className="vt-textarea"
-              rows={3}
-              value={words}
-              onChange={(event) => setWords(event.target.value)}
-              placeholder="Type or paste the words, separated by spaces"
-              spellCheck={false}
-              autoComplete="off"
-              autoCapitalize="off"
-              disabled={running}
-            />
-            <p className="vt-note">
-              Capital letters and extra spaces do not matter. Words with a hyphen (like
-              yo-yo) must keep it.
-            </p>
+            <h2 className="vt-card-title">2. Passphrase</h2>
+            {transferId !== null ? (
+              <p className="vt-note">Vault will use the passphrase from Encrypt once.</p>
+            ) : (
+              <>
+                <label className="vt-label" htmlFor="vt-words">
+                  The words of your passphrase
+                </label>
+                <textarea
+                  id="vt-words"
+                  className="vt-textarea"
+                  rows={3}
+                  value={words}
+                  onChange={(event) => setWords(event.target.value)}
+                  placeholder="Type or paste the words, separated by spaces"
+                  spellCheck={false}
+                  autoComplete="off"
+                  autoCapitalize="off"
+                  disabled={running}
+                />
+                <p className="vt-note">
+                  Capital letters and extra spaces do not matter. Words with a hyphen (like
+                  yo-yo) must keep it.
+                </p>
+              </>
+            )}
           </section>
 
           <section className="vt-card">

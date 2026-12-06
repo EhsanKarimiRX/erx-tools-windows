@@ -405,10 +405,10 @@ fn restored_path(
     Err(VaultError::OutputExists)
 }
 
-fn decrypt_inner(
+fn decrypt_inner<'a>(
     first_part: &Path,
     target: Target<'_>,
-    typed_passphrase: &str,
+    typed_passphrase: impl Into<engine::DecryptWords<'a>>,
     overwrite: bool,
     progress: &mut dyn FnMut(u64, u64) -> bool,
 ) -> Result<DecryptFileSummary, VaultError> {
@@ -497,10 +497,10 @@ pub fn decrypt_file(
 /// inside the encryption) in the folder of `fallback_path`. Unsafe or
 /// missing names fall back to `fallback_path`. An existing file is never
 /// replaced unless `overwrite` is true; a number is added instead.
-pub fn decrypt_file_restoring_name(
+pub fn decrypt_file_restoring_name<'a>(
     first_part: &Path,
     fallback_path: &Path,
-    typed_passphrase: &str,
+    typed_passphrase: impl Into<engine::DecryptWords<'a>>,
     overwrite: bool,
     progress: &mut dyn FnMut(u64, u64) -> bool,
 ) -> Result<DecryptFileSummary, VaultError> {
