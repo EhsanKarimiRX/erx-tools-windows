@@ -1,7 +1,7 @@
 {
   "name": "erx-tools",
   "private": true,
-  "version": "0.5.1",
+  "version": "0.5.3",
   "description": "A small, offline toolbox for Windows.",
   "author": "EhsanKarimiRX",
   "license": "MIT",
@@ -21,6 +21,11 @@
   "dependencies": {
     "@tauri-apps/api": "^2",
     "lucide-react": "^1.66.0",
+    "prosemirror-commands": "^1.7.2",
+    "prosemirror-keymap": "^1.2.3",
+    "prosemirror-model": "^1.25.13",
+    "prosemirror-state": "^1.4.4",
+    "prosemirror-view": "^1.44.1",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },

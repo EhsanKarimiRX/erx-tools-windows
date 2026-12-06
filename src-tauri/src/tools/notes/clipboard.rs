@@ -18,13 +18,16 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Manager, State};
-use windows_sys::Win32::Foundation::GlobalFree;
+use windows_sys::Win32::Foundation::{GlobalFree, HWND};
 use windows_sys::Win32::System::DataExchange::{
-    CloseClipboard, EmptyClipboard, GetClipboardSequenceNumber, OpenClipboard,
+    CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber, OpenClipboard,
     RegisterClipboardFormatW, SetClipboardData,
 };
-use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+use windows_sys::Win32::System::Memory::{
+    GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock,
+};
 use windows_sys::Win32::System::Ole::CF_UNICODETEXT;
+use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, HWND_MESSAGE};
 use zeroize::Zeroizing;
 
 use super::commands::{NotesCommandError, NotesState, check_window_label, with_session};
@@ -46,6 +49,7 @@ pub const MARKER_FORMAT_NAMES: [&str; 3] = [
     "CanUploadToCloudClipboard",
     "ExcludeClipboardContentFromMonitorProcessing",
 ];
+const OWNER_FORMAT_NAME: &str = "ERXTools Clipboard Owner";
 
 /// Why a clipboard operation failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -210,19 +214,59 @@ impl ClipboardCore {
 
 impl Default for ClipboardCore {
     fn default() -> ClipboardCore {
-        ClipboardCore::new(Box::new(WinClipboard))
+        ClipboardCore::new(Box::new(WinClipboard::default()))
     }
 }
 
 /// The real Windows clipboard.
-pub struct WinClipboard;
+#[derive(Default)]
+pub struct WinClipboard {
+    owner: Option<(u32, [u8; 16])>,
+}
+
+struct ClipboardWindow(HWND);
+
+impl ClipboardWindow {
+    fn new() -> Result<Self, ClipboardError> {
+        let null = std::ptr::null_mut();
+        // SAFETY: STATIC is a predefined class. The message-only window and
+        // its handle stay on this thread.
+        let window = unsafe {
+            CreateWindowExW(
+                0,
+                windows_sys::w!("STATIC"),
+                std::ptr::null(),
+                0,
+                0,
+                0,
+                0,
+                0,
+                HWND_MESSAGE,
+                null,
+                null,
+                std::ptr::null(),
+            )
+        };
+        if window.is_null() {
+            return Err(ClipboardError::Failed);
+        }
+        Ok(Self(window))
+    }
+}
+
+impl Drop for ClipboardWindow {
+    fn drop(&mut self) {
+        // SAFETY: the current thread created and owns the window.
+        unsafe { DestroyWindow(self.0) };
+    }
+}
 
 impl WinClipboard {
     /// Opens the clipboard, retrying while another program holds it.
-    fn open() -> Result<(), ClipboardError> {
+    fn open(owner: HWND) -> Result<(), ClipboardError> {
         for attempt in 0..OPEN_ATTEMPTS {
-            // SAFETY: a null owner window asks for the clipboard without an owner.
-            if unsafe { OpenClipboard(std::ptr::null_mut()) } != 0 {
+            // SAFETY: owner is null or a live window on this thread.
+            if unsafe { OpenClipboard(owner) } != 0 {
                 return Ok(());
             }
             if attempt + 1 < OPEN_ATTEMPTS {
@@ -266,11 +310,44 @@ impl WinClipboard {
             true
         }
     }
+
+    fn owner_format() -> u32 {
+        let name: Vec<u16> = OWNER_FORMAT_NAME.encode_utf16().chain([0]).collect();
+        // SAFETY: name is a live null-terminated buffer.
+        unsafe { RegisterClipboardFormatW(name.as_ptr()) }
+    }
+
+    fn has_owner_marker(format: u32, expected: &[u8; 16]) -> bool {
+        // SAFETY: the clipboard is open. The borrowed global memory remains
+        // valid while locked and at least expected.len() bytes are readable.
+        unsafe {
+            let memory = GetClipboardData(format);
+            if memory.is_null() || GlobalSize(memory) < expected.len() {
+                return false;
+            }
+            let pointer = GlobalLock(memory);
+            if pointer.is_null() {
+                return false;
+            }
+            let matches =
+                std::slice::from_raw_parts(pointer.cast::<u8>(), expected.len()) == expected;
+            GlobalUnlock(memory);
+            matches
+        }
+    }
 }
 
 impl ClipboardApi for WinClipboard {
     fn write_text(&mut self, utf16: &[u16]) -> Result<u32, ClipboardError> {
-        Self::open()?;
+        let mut owner = [0u8; 16];
+        getrandom::fill(&mut owner).map_err(|_| ClipboardError::Failed)?;
+        let owner_format = Self::owner_format();
+        if owner_format == 0 {
+            return Err(ClipboardError::Failed);
+        }
+        // EmptyClipboard needs a window owner for the subsequent writes.
+        let window = ClipboardWindow::new()?;
+        Self::open(window.0)?;
         // SAFETY: the clipboard is open and owned by this thread.
         if unsafe { EmptyClipboard() } == 0 {
             // SAFETY: closing is allowed while we own the clipboard.
@@ -288,20 +365,29 @@ impl ClipboardApi for WinClipboard {
                 return Self::fail();
             }
         }
-        let bytes: Vec<u8> = utf16.iter().flat_map(|unit| unit.to_le_bytes()).collect();
-        if !Self::set_global(CF_UNICODETEXT as u32, &bytes) {
+        let bytes = Zeroizing::new(
+            utf16
+                .iter()
+                .flat_map(|unit| unit.to_le_bytes())
+                .collect::<Vec<_>>(),
+        );
+        if !Self::set_global(owner_format, &owner)
+            || !Self::set_global(CF_UNICODETEXT as u32, &bytes)
+        {
             return Self::fail();
         }
         // SAFETY: closing the clipboard we own.
         unsafe { CloseClipboard() };
+        drop(window);
         // The number is read AFTER the close on purpose: the real test c14 saw
         // 94 before the close and 97 after it, so a number read earlier would
         // never match a later read and the 30 s clear would never happen. A
-        // program that changes the clipboard between the close and this read
-        // would be taken for us; that window is a few microseconds and is
-        // accepted.
+        // foreign write between close and this read is distinguished by the
+        // owner marker while the clipboard is held open during clear.
         // SAFETY: no pointers; reads the global clipboard counter.
-        Ok(unsafe { GetClipboardSequenceNumber() })
+        let sequence = unsafe { GetClipboardSequenceNumber() };
+        self.owner = Some((owner_format, owner));
+        Ok(sequence)
     }
 
     fn current_sequence(&mut self) -> u32 {
@@ -310,7 +396,16 @@ impl ClipboardApi for WinClipboard {
     }
 
     fn clear(&mut self) -> Result<(), ClipboardError> {
-        Self::open()?;
+        let Some((format, owner)) = self.owner else {
+            return Ok(());
+        };
+        Self::open(std::ptr::null_mut())?;
+        if !Self::has_owner_marker(format, &owner) {
+            // SAFETY: we own the clipboard on this thread.
+            unsafe { CloseClipboard() };
+            self.owner = None;
+            return Ok(());
+        }
         // SAFETY: the clipboard is open and owned by this thread.
         if unsafe { EmptyClipboard() } == 0 {
             // SAFETY: closing is allowed while we own the clipboard.
@@ -319,6 +414,7 @@ impl ClipboardApi for WinClipboard {
         }
         // SAFETY: closing the clipboard we own.
         unsafe { CloseClipboard() };
+        self.owner = None;
         Ok(())
     }
 }
@@ -327,6 +423,19 @@ impl ClipboardApi for WinClipboard {
 #[derive(Default)]
 pub struct NotesClipboardState {
     core: Arc<ClipboardCore>,
+}
+
+impl NotesClipboardState {
+    pub(crate) async fn copy_secret(
+        &self,
+        words: Zeroizing<String>,
+    ) -> Result<(), NotesCommandError> {
+        let core = Arc::clone(&self.core);
+        tauri::async_runtime::spawn_blocking(move || core.copy(words.as_str(), Instant::now()))
+            .await
+            .map_err(|_| NotesCommandError::internal())?
+            .map_err(error_to_command_error)
+    }
 }
 
 /// Starts the one background thread that removes our text after 30 seconds.

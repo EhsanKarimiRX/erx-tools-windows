@@ -34,7 +34,7 @@ fn data_with_ids(count: usize) -> NotesData {
 
 #[test]
 fn d1_constants_and_defaults() {
-    assert_eq!(PAYLOAD_VERSION, 1);
+    assert_eq!(PAYLOAD_VERSION, 2);
     assert_eq!(NOTE_FORMAT_TEXT, "text");
     assert_eq!(MAX_NOTES, 10_000);
     assert_eq!(MAX_NOTE_BODY_BYTES, 4 * 1024 * 1024);
@@ -116,7 +116,7 @@ fn d4_from_payload_rejects_bad_input() {
     );
     assert_eq!(
         NotesData::from_payload(
-            b"{\"version\":2,\"settings\":{\"preview\":\"future-mode\"},\"notes\":[]}"
+            b"{\"version\":3,\"settings\":{\"preview\":\"future-mode\"},\"notes\":[]}"
         )
         .unwrap_err(),
         NotesError::DataTooNew
@@ -209,7 +209,7 @@ fn d5_validate_errors_and_boundaries() {
     assert_eq!(bad_time.validate().unwrap_err(), NotesError::DataInvalid);
 
     let mut bad_version = data.clone();
-    bad_version.version = 2;
+    bad_version.version = 3;
     assert_eq!(bad_version.validate().unwrap_err(), NotesError::DataInvalid);
 }
 
@@ -277,7 +277,7 @@ fn d8_update_delete_and_find() {
     let mut data = data_with_ids(3);
     let before = data.notes[1].clone();
 
-    data.update_note(&before.id, "new title", "new body", 1_800_000_000)
+    data.update_note(&before.id, "new title", "new body", 1_800_000_000, vec![])
         .expect("update");
     let after = &data.notes[1];
     assert_eq!(after.title, "new title");
@@ -288,14 +288,20 @@ fn d8_update_delete_and_find() {
     assert_eq!(after.format, before.format);
 
     assert_eq!(
-        data.update_note("ffffffffffffffffffffffffffffffff", "t", "b", 0)
+        data.update_note("ffffffffffffffffffffffffffffffff", "t", "b", 0, vec![])
             .unwrap_err(),
         NotesError::NoteNotFound
     );
     let unchanged = data.notes[1].clone();
     assert_eq!(
-        data.update_note(&before.id, "t", &"b".repeat(MAX_NOTE_BODY_BYTES + 1), 0)
-            .unwrap_err(),
+        data.update_note(
+            &before.id,
+            "t",
+            &"b".repeat(MAX_NOTE_BODY_BYTES + 1),
+            0,
+            vec![]
+        )
+        .unwrap_err(),
         NotesError::NoteTooLarge
     );
     assert_eq!(data.notes[1], unchanged);

@@ -28,12 +28,13 @@ use super::runtime::{
     run_encrypt,
 };
 use crate::tools::ToolError;
+use crate::tools::notes::clipboard::NotesClipboardState;
 
 /// Shared state of the vault: the passphrase session, the cancel flag, the
 /// "operation running" flag and the tuned Argon2 parameters (memory only).
 #[derive(Default)]
 pub struct VaultState {
-    session: Mutex<PassphraseSession>,
+    session: Arc<Mutex<PassphraseSession>>,
     cancel: Arc<AtomicBool>,
     busy: Arc<AtomicBool>,
     kdf: Arc<Mutex<Option<KdfParams>>>,
@@ -58,6 +59,14 @@ impl VaultState {
 
 fn user_error(error: VaultError) -> ToolError {
     ToolError::Internal(error.to_string())
+}
+
+fn check_window(window: &tauri::Window) -> Result<(), ToolError> {
+    if window.label() == "main" {
+        Ok(())
+    } else {
+        Err(ToolError::Internal("This window may not use Vault.".into()))
+    }
 }
 
 fn passphrase_error(error: PassphraseError) -> ToolError {
@@ -119,11 +128,13 @@ fn passphrase_dto(session: &PassphraseSession, words: Vec<String>) -> Passphrase
 /// Starts a new passphrase session with `count` words (6 to 12).
 #[tauri::command]
 pub fn vault_generate_passphrase(
+    window: tauri::Window,
     state: State<'_, VaultState>,
     count: usize,
 ) -> Result<PassphraseDto, ToolError> {
-    state.ensure_idle()?;
+    check_window(&window)?;
     let mut session = state.lock_session()?;
+    state.ensure_idle()?;
     let words = session.generate(count).map_err(passphrase_error)?;
     Ok(passphrase_dto(&session, words))
 }
@@ -131,11 +142,13 @@ pub fn vault_generate_passphrase(
 /// Replaces the word in `slot` (at most 3 times per slot, one-way).
 #[tauri::command]
 pub fn vault_refresh_word(
+    window: tauri::Window,
     state: State<'_, VaultState>,
     slot: usize,
 ) -> Result<RefreshDto, ToolError> {
-    state.ensure_idle()?;
+    check_window(&window)?;
     let mut session = state.lock_session()?;
+    state.ensure_idle()?;
     let word = session.refresh(slot).map_err(passphrase_error)?;
     let replacements_left = session.replacements_left(slot).unwrap_or(0);
     Ok(RefreshDto {
@@ -146,15 +159,41 @@ pub fn vault_refresh_word(
 
 /// The user confirmed "I saved it": the words are frozen.
 #[tauri::command]
-pub fn vault_confirm_saved(state: State<'_, VaultState>) -> Result<(), ToolError> {
-    state.ensure_idle()?;
+pub fn vault_confirm_saved(
+    window: tauri::Window,
+    state: State<'_, VaultState>,
+) -> Result<(), ToolError> {
+    check_window(&window)?;
     let mut session = state.lock_session()?;
+    state.ensure_idle()?;
     session.confirm_saved().map_err(passphrase_error)
+}
+
+/// Copies the current generated words through the protected Windows clipboard.
+#[tauri::command]
+pub async fn vault_copy_passphrase(
+    window: tauri::Window,
+    state: State<'_, VaultState>,
+    clipboard: State<'_, NotesClipboardState>,
+) -> Result<(), ToolError> {
+    check_window(&window)?;
+    let words = state
+        .lock_session()?
+        .words_for_copy()
+        .map_err(passphrase_error)?;
+    clipboard
+        .copy_secret(words)
+        .await
+        .map_err(|error| ToolError::Internal(error.message))
 }
 
 /// Wipes the passphrase from memory. Always allowed.
 #[tauri::command]
-pub fn vault_clear_passphrase(state: State<'_, VaultState>) -> Result<(), ToolError> {
+pub fn vault_clear_passphrase(
+    window: tauri::Window,
+    state: State<'_, VaultState>,
+) -> Result<(), ToolError> {
+    check_window(&window)?;
     let mut session = state.lock_session()?;
     session.clear();
     Ok(())
@@ -166,35 +205,50 @@ pub fn vault_clear_passphrase(state: State<'_, VaultState>) -> Result<(), ToolEr
 
 /// Native dialog to pick the file to encrypt.
 #[tauri::command(async)]
-pub fn vault_pick_source_file(app: tauri::AppHandle) -> Option<String> {
-    app.dialog()
+pub fn vault_pick_source_file(
+    window: tauri::Window,
+    app: tauri::AppHandle,
+) -> Result<Option<String>, ToolError> {
+    check_window(&window)?;
+    Ok(app
+        .dialog()
         .file()
         .add_filter("All files", &["*"])
         .blocking_pick_file()
         .and_then(|file| file.into_path().ok())
-        .map(path_text)
+        .map(path_text))
 }
 
 /// Native dialog to pick the first part of an encrypted file.
 #[tauri::command(async)]
-pub fn vault_pick_vault_file(app: tauri::AppHandle) -> Option<String> {
-    app.dialog()
+pub fn vault_pick_vault_file(
+    window: tauri::Window,
+    app: tauri::AppHandle,
+) -> Result<Option<String>, ToolError> {
+    check_window(&window)?;
+    Ok(app
+        .dialog()
         .file()
         .add_filter("ERX vault files", &["erx", "001"])
         .add_filter("All files", &["*"])
         .blocking_pick_file()
         .and_then(|file| file.into_path().ok())
-        .map(path_text)
+        .map(path_text))
 }
 
 /// Native dialog to pick an output folder.
 #[tauri::command(async)]
-pub fn vault_pick_folder(app: tauri::AppHandle) -> Option<String> {
-    app.dialog()
+pub fn vault_pick_folder(
+    window: tauri::Window,
+    app: tauri::AppHandle,
+) -> Result<Option<String>, ToolError> {
+    check_window(&window)?;
+    Ok(app
+        .dialog()
         .file()
         .blocking_pick_folder()
         .and_then(|folder| folder.into_path().ok())
-        .map(path_text)
+        .map(path_text))
 }
 
 // ---------------------------------------------------------------------------
@@ -233,10 +287,12 @@ pub struct DecryptPlanDto {
 /// existing files in the way, free space, compression advice).
 #[tauri::command(async)]
 pub fn vault_prepare_encrypt(
+    window: tauri::Window,
     path: String,
     output_dir: Option<String>,
     part_size: String,
 ) -> Result<EncryptPlanDto, ToolError> {
+    check_window(&window)?;
     let size = parse_part_size(&part_size).ok_or_else(unknown_part_size)?;
     let chosen = output_dir.map(PathBuf::from);
     let plan = plan_encrypt(Path::new(&path), chosen.as_deref(), size).map_err(user_error)?;
@@ -258,9 +314,11 @@ pub fn vault_prepare_encrypt(
 /// Facts about a file the user wants to decrypt (parts found, output name).
 #[tauri::command]
 pub fn vault_prepare_decrypt(
+    window: tauri::Window,
     first_part: String,
     output_dir: Option<String>,
 ) -> Result<DecryptPlanDto, ToolError> {
+    check_window(&window)?;
     let chosen = output_dir.map(PathBuf::from);
     let plan = plan_decrypt(Path::new(&first_part), chosen.as_deref()).map_err(user_error)?;
     Ok(DecryptPlanDto {
@@ -382,10 +440,12 @@ fn decrypt_blocking(
 /// (not an error) when the user cancelled.
 #[tauri::command]
 pub async fn vault_encrypt_file(
+    window: tauri::Window,
     state: State<'_, VaultState>,
     on_progress: Channel<VaultEvent>,
     request: EncryptRequestDto,
 ) -> Result<EncryptResultDto, ToolError> {
+    check_window(&window)?;
     let busy = BusyGuard::acquire(&state.busy).ok_or_else(|| user_error(VaultError::Busy))?;
     state.cancel.store(false, Ordering::SeqCst);
     let part_size = parse_part_size(&request.part_size).ok_or_else(unknown_part_size)?;
@@ -395,18 +455,25 @@ pub async fn vault_encrypt_file(
     };
     let cancel = Arc::clone(&state.cancel);
     let kdf_cache = Arc::clone(&state.kdf);
+    let session = Arc::clone(&state.session);
 
     let task = tauri::async_runtime::spawn_blocking(move || {
         // Released when the work ends.
         let _busy = busy;
-        encrypt_blocking(
+        let outcome = encrypt_blocking(
             request,
             part_size,
             passphrase,
             cancel,
             kdf_cache,
             on_progress,
-        )
+        )?;
+        if matches!(outcome, EncryptOutcome::Done { .. })
+            && let Ok(mut session) = session.lock()
+        {
+            session.clear();
+        }
+        Ok::<_, VaultError>(outcome)
     });
     let outcome = task
         .await
@@ -426,19 +493,13 @@ pub async fn vault_encrypt_file(
             input_bytes,
             output_bytes,
             verified,
-        } => {
-            // The passphrase is no longer needed in memory.
-            if let Ok(mut session) = state.session.lock() {
-                session.clear();
-            }
-            Ok(EncryptResultDto {
-                cancelled: false,
-                parts: parts.iter().map(path_text).collect(),
-                input_bytes,
-                output_bytes,
-                verified,
-            })
-        }
+        } => Ok(EncryptResultDto {
+            cancelled: false,
+            parts: parts.iter().map(path_text).collect(),
+            input_bytes,
+            output_bytes,
+            verified,
+        }),
     }
 }
 
@@ -446,10 +507,12 @@ pub async fn vault_encrypt_file(
 /// user typed.
 #[tauri::command]
 pub async fn vault_decrypt_file(
+    window: tauri::Window,
     state: State<'_, VaultState>,
     on_progress: Channel<VaultEvent>,
     request: DecryptRequestDto,
 ) -> Result<DecryptResultDto, ToolError> {
+    check_window(&window)?;
     let busy = BusyGuard::acquire(&state.busy).ok_or_else(|| user_error(VaultError::Busy))?;
     state.cancel.store(false, Ordering::SeqCst);
     let DecryptRequestDto {
@@ -497,6 +560,8 @@ pub async fn vault_decrypt_file(
 
 /// Asks the running operation to stop. Safe to call when nothing runs.
 #[tauri::command]
-pub fn vault_cancel(state: State<'_, VaultState>) {
+pub fn vault_cancel(window: tauri::Window, state: State<'_, VaultState>) -> Result<(), ToolError> {
+    check_window(&window)?;
     state.cancel.store(true, Ordering::SeqCst);
+    Ok(())
 }

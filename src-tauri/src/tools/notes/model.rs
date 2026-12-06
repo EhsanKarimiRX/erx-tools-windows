@@ -11,8 +11,8 @@ use zeroize::{Zeroize, Zeroizing};
 use super::error::NotesError;
 use super::format::MAX_PAYLOAD_BYTES;
 
-/// Payload version written by this code.
-pub const PAYLOAD_VERSION: u32 = 1;
+/// Highest supported payload version. Plain notebooks start at version 1.
+pub const PAYLOAD_VERSION: u32 = 2;
 /// The only note format this version knows.
 pub const NOTE_FORMAT_TEXT: &str = "text";
 /// Largest number of notes in one file.
@@ -55,6 +55,41 @@ impl Default for Settings {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LineKind {
+    Plain,
+    Check,
+    Done,
+    Number,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Alignment {
+    Auto,
+    Left,
+    Right,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LineStyle {
+    pub line: usize,
+    pub kind: LineKind,
+    pub align: Alignment,
+}
+
+pub fn validate_styles(body: &str, styles: &[LineStyle]) -> Result<(), NotesError> {
+    if let Some(last) = styles.last()
+        && (last.line >= body.split('\n').count()
+            || styles.windows(2).any(|pair| pair[0].line >= pair[1].line))
+    {
+        return Err(NotesError::DataInvalid);
+    }
+    Ok(())
+}
+
 /// One note. Field order decides the JSON order.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -65,6 +100,10 @@ pub struct Note {
     pub format: String,
     pub created: i64,
     pub modified: i64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pinned: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub styles: Vec<LineStyle>,
 }
 
 impl std::fmt::Debug for Note {
@@ -83,6 +122,8 @@ impl Note {
             format: NOTE_FORMAT_TEXT.to_string(),
             created,
             modified: created,
+            pinned: false,
+            styles: Vec::new(),
         }
     }
 
@@ -122,7 +163,7 @@ impl NotesData {
     /// A payload with the current version, default settings and no notes.
     pub fn new_empty() -> NotesData {
         NotesData {
-            version: PAYLOAD_VERSION,
+            version: 1,
             settings: Settings::default(),
             notes: Vec::new(),
         }
@@ -130,7 +171,7 @@ impl NotesData {
 
     /// Checks every rule of the payload in the documented order.
     pub fn validate(&self) -> Result<(), NotesError> {
-        if self.version != PAYLOAD_VERSION {
+        if !(1..=PAYLOAD_VERSION).contains(&self.version) {
             return Err(NotesError::DataInvalid);
         }
         if !(MIN_AUTO_LOCK_MINUTES..=MAX_AUTO_LOCK_MINUTES)
@@ -149,7 +190,10 @@ impl NotesData {
             if !seen.insert(note.id.as_str()) {
                 return Err(NotesError::DataInvalid);
             }
-            if note.format != NOTE_FORMAT_TEXT {
+            validate_styles(&note.body, &note.styles)?;
+            if note.format != NOTE_FORMAT_TEXT
+                || (self.version == 1 && (note.pinned || !note.styles.is_empty()))
+            {
                 return Err(NotesError::DataInvalid);
             }
             if note.title.len() > MAX_TITLE_BYTES {
@@ -228,16 +272,34 @@ impl NotesData {
         title: &str,
         body: &str,
         modified: i64,
+        styles: Vec<LineStyle>,
     ) -> Result<(), NotesError> {
         let index = self.find_index(id).ok_or(NotesError::NoteNotFound)?;
         check_note_size(title, body)?;
         if modified < 0 {
             return Err(NotesError::DataInvalid);
         }
+        validate_styles(body, &styles)?;
+        let old_version = self.version;
+        if !styles.is_empty() {
+            self.version = 2;
+        }
         let note = &mut self.notes[index];
-        note.title = title.to_string();
-        note.body = body.to_string();
-        note.modified = modified;
+        let mut replacement = Note::new(
+            id.to_owned(),
+            title.to_owned(),
+            body.to_owned(),
+            note.created,
+        );
+        replacement.pinned = note.pinned;
+        replacement.modified = modified;
+        replacement.styles = styles;
+        let previous = std::mem::replace(note, replacement);
+        if let Err(error) = super::export::check_payload_size(self) {
+            self.notes[index] = previous;
+            self.version = old_version;
+            return Err(error);
+        }
         Ok(())
     }
 

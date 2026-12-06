@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { lockNotes, notesActivity, notesStatus } from "./api";
+import { closeWindow, lockNotes, notesActivity, notesStatus } from "./api";
 import { isCode, toApiError } from "./errors";
 import CreateScreen from "./screens/CreateScreen";
 import NotesScreen from "./screens/NotesScreen";
@@ -31,8 +31,11 @@ export default function NotesWindowApp() {
   const [usedBackup, setUsedBackup] = useState(false);
   const [lockError, setLockError] = useState<string | null>(null);
   const [locking, setLocking] = useState(false);
+  const [closeRequested, setCloseRequested] = useState(false);
+  const [closeAfterLock, setCloseAfterLock] = useState(false);
   const [statusAttempt, setStatusAttempt] = useState(0);
   const lastActivity = useRef(0);
+  const editor = useRef<{ flush: () => Promise<boolean> }>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -69,6 +72,13 @@ export default function NotesWindowApp() {
     const stops: Array<() => void> = [];
 
     async function register() {
+      const stopClose = await listen("notes://close-requested", () => setCloseRequested(true));
+      if (cancelled) {
+        stopClose();
+        return;
+      }
+      stops.push(stopClose);
+
       const stopAutoLocked = await listen<AutoLockedEvent>(
         "notes://auto-locked",
         (event) => {
@@ -146,10 +156,19 @@ export default function NotesWindowApp() {
     };
   }, [screen.kind]);
 
-  async function handleLock(force: boolean) {
+  async function handleLock(force: boolean, close: boolean) {
     setLockError(null);
     setLocking(true);
+    setCloseAfterLock(close);
     try {
+      if (!force && (await editor.current?.flush()) === false) {
+        setLockError("The editor could not send your latest changes for saving.");
+        return;
+      }
+      if (close && (screen.kind === "unavailable" || screen.kind === "failed")) {
+        await closeWindow();
+        return;
+      }
       const report = await lockNotes(force);
       setUsedBackup(false);
       setScreen({
@@ -158,12 +177,30 @@ export default function NotesWindowApp() {
           ? "Secure Notes is locked. The last changes could not be saved."
           : "Secure Notes is locked.",
       });
+      if (close) await closeWindow();
     } catch (error) {
       setLockError(toApiError(error).message);
     } finally {
       setLocking(false);
     }
   }
+
+  async function openSettings() {
+    setLocking(true);
+    try {
+      if ((await editor.current?.flush()) !== false) {
+        setScreen((current) => current.kind === "notes" ? { kind: "settings" } : current);
+      }
+    } finally {
+      setLocking(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!closeRequested || locking || screen.kind === "loading") return;
+    setCloseRequested(false);
+    void handleLock(false, true);
+  }, [closeRequested, locking, screen.kind]);
 
   const onNotes = screen.kind === "notes";
 
@@ -179,7 +216,7 @@ export default function NotesWindowApp() {
             <button
               type="button"
               className="nw-button-secondary"
-              onClick={() => setScreen({ kind: "settings" })}
+              onClick={() => void openSettings()}
               disabled={locking}
             >
               Settings
@@ -187,7 +224,7 @@ export default function NotesWindowApp() {
             <button
               type="button"
               className="nw-button-secondary"
-              onClick={() => void handleLock(false)}
+              onClick={() => void handleLock(false, false)}
               disabled={locking}
             >
               Lock
@@ -199,15 +236,15 @@ export default function NotesWindowApp() {
       {lockError !== null && (
         <div className="nw-lock-error" role="alert">
           <p>{lockError}</p>
-          <p>Your latest changes could not be saved. Lock anyway and lose them?</p>
+          <p>Your latest changes could not be saved. {closeAfterLock ? "Close" : "Lock"} anyway and lose them?</p>
           <div className="nw-actions">
             <button
               type="button"
               className="nw-button-danger"
-              onClick={() => void handleLock(true)}
+              onClick={() => void handleLock(true, closeAfterLock)}
               disabled={locking}
             >
-              Lock anyway
+              {closeAfterLock ? "Close anyway" : "Lock anyway"}
             </button>
             <button
               type="button"
@@ -267,9 +304,9 @@ export default function NotesWindowApp() {
           />
         )}
 
-        {screen.kind === "notes" && (
+        {(onNotes || screen.kind === "settings") && (
           <>
-            {usedBackup && (
+            {onNotes && usedBackup && (
               <div className="nw-banner" role="status">
                 <p>
                   The main notes file was damaged, so the previous saved version
@@ -284,7 +321,13 @@ export default function NotesWindowApp() {
                 </button>
               </div>
             )}
-            <NotesScreen onDirty={() => setSaveIndicator("pending")} />
+            <NotesScreen
+              ref={editor}
+              visible={onNotes}
+              transitioning={locking}
+              onDirty={() => setSaveIndicator("pending")}
+              onSaved={() => setSaveIndicator("saved")}
+            />
           </>
         )}
 

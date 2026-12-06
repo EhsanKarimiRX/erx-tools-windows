@@ -439,7 +439,7 @@ fn c13_source_scan_lib_and_commands() {
             .count(),
         1
     );
-    assert_eq!(commands.matches("#[tauri::command").count(), 30);
+    assert_eq!(commands.matches("#[tauri::command").count(), 31);
 }
 
 /// Opens the clipboard for reading, with the same retry as the module.
@@ -488,7 +488,7 @@ fn c14_real_clipboard_roundtrip() {
     let text = format!("ERX-CLIPBOARD-TEST-{}", random_hex(8).unwrap());
     let utf16 = encode_text(&text).unwrap();
 
-    let mut clipboard = WinClipboard;
+    let mut clipboard = WinClipboard::default();
     let sequence = clipboard.write_text(&utf16).unwrap();
     assert_ne!(sequence, 0);
     assert_eq!(clipboard.current_sequence(), sequence);
@@ -513,6 +513,20 @@ fn c14_real_clipboard_roundtrip() {
         unsafe { IsClipboardFormatAvailable(CF_UNICODETEXT as u32) },
         0
     );
+
+    let mut next_copy = WinClipboard::default();
+    clipboard
+        .write_text(&encode_text("first clipboard test").unwrap())
+        .unwrap();
+    next_copy
+        .write_text(&encode_text("new clipboard test").unwrap())
+        .unwrap();
+    assert_eq!(clipboard.clear(), Ok(()));
+    assert_eq!(
+        read_clipboard_text(),
+        "new clipboard test".encode_utf16().collect::<Vec<_>>()
+    );
+    assert_eq!(next_copy.clear(), Ok(()));
 }
 
 // The number must be read after the close: the real test c14 saw 94 before

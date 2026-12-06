@@ -33,15 +33,6 @@ function ClipboardCountdown() {
   );
 }
 
-/** Best effort: the browser cannot tell whether the text is still ours. */
-async function wipeClipboard(): Promise<void> {
-  try {
-    await navigator.clipboard.writeText("");
-  } catch {
-    // Nothing more can be done.
-  }
-}
-
 /** Passphrase generation: random words from Rust, replace single words (at
  * most 3 times each), copy, and the mandatory "I saved it" confirmation.
  * The words are only for display; encryption reads them from Rust. */
@@ -58,13 +49,12 @@ export default function PassphraseSection({
   const [error, setError] = useState<string | null>(null);
   const clearTimer = useRef<number | null>(null);
 
-  // Leaving the screen: wipe a pending clipboard copy right away.
+  // The timer only updates the UI. Rust owns clipboard expiry.
   useEffect(() => {
     return () => {
       if (clearTimer.current !== null) {
         window.clearTimeout(clearTimer.current);
         clearTimer.current = null;
-        void wipeClipboard();
       }
     };
   }, []);
@@ -126,18 +116,21 @@ export default function PassphraseSection({
 
   const copy = async () => {
     if (info === null) return;
+    setWorking(true);
+    setError(null);
     try {
-      await navigator.clipboard.writeText(info.words.join(" "));
+      await invoke("vault_copy_passphrase");
       if (clearTimer.current !== null) window.clearTimeout(clearTimer.current);
       setCopied(true);
       setCopyRound((round) => round + 1);
       clearTimer.current = window.setTimeout(() => {
         clearTimer.current = null;
         setCopied(false);
-        void wipeClipboard();
       }, CLIPBOARD_CLEAR_MS);
-    } catch {
-      setError("Could not copy to the clipboard. Write the words down instead.");
+    } catch (problem) {
+      setError(errorText(problem));
+    } finally {
+      setWorking(false);
     }
   };
 

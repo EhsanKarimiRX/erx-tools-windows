@@ -210,6 +210,7 @@ pub fn init(app: &AppHandle) -> bool {
 /// Handles a window that is gone (destroyed or closed).
 pub fn on_destroyed(app: &AppHandle, label: &str) {
     if label == NOTES_WINDOW_LABEL {
+        super::commands::on_exit(app);
         let gate = Arc::clone(&app.state::<NotesWindowState>().gate);
         release_and_hand_over(&gate, &mut |dir| {
             spawn_delete(dir, CLOSE_DELETE_ATTEMPTS, CLOSE_DELETE_DELAY);

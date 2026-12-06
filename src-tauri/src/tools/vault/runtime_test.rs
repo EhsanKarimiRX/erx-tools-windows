@@ -8,7 +8,7 @@ use super::engine::EncryptSettings;
 use super::error::VaultError;
 use super::files::{default_output_path, encrypt_file};
 use super::kdf::KdfParams;
-use super::parts::{PartSize, random_token, temp_path};
+use super::parts::{PartSize, SplitReader, random_token, temp_path};
 use super::parts_test::TestDir;
 use super::runtime::{
     BusyGuard, DecryptJob, DecryptOutcome, EncryptJob, EncryptOutcome, KDF_MEMORY_KIB, Phase,
@@ -16,7 +16,7 @@ use super::runtime::{
     params_for_pass_time, parse_part_size, plan_decrypt, plan_encrypt, run_decrypt, run_encrypt,
     tune_kdf,
 };
-use super::verify::verify_file;
+use super::verify::{verify_file, verify_reader};
 use super::wordlist;
 
 fn phrase_from(skip: usize) -> String {
@@ -475,6 +475,80 @@ fn cancelled_jobs_leave_nothing_behind() {
     .unwrap();
     assert_eq!(outcome, DecryptOutcome::Cancelled);
     assert!(names(out.path()).is_empty());
+}
+
+#[test]
+fn cancelling_verification_preserves_the_previous_output() {
+    let dir = TestDir::new();
+    let (mut job, _) = make_job(&dir, "document.txt", 4096, true);
+    let old_output = dir.path().join("document.erx");
+    fs::write(&old_output, b"previous encrypted output").unwrap();
+    job.overwrite = true;
+    let cancel = AtomicBool::new(false);
+    let outcome = run_encrypt(
+        &job,
+        &passphrase(),
+        &EncryptSettings::for_tests(false),
+        &cancel,
+        &mut |event| {
+            if matches!(
+                event,
+                VaultEvent::Phase {
+                    phase: Phase::Verifying
+                }
+            ) {
+                assert_eq!(fs::read(&old_output).unwrap(), b"previous encrypted output");
+                cancel.store(true, Ordering::Relaxed);
+            }
+        },
+    )
+    .unwrap();
+    assert_eq!(outcome, EncryptOutcome::Cancelled);
+    assert_eq!(fs::read(&old_output).unwrap(), b"previous encrypted output");
+    assert_eq!(names(dir.path()), ["document.erx", "document.txt"]);
+}
+
+#[test]
+fn split_verification_and_failed_publication_preserve_existing_parts() {
+    let dir = TestDir::new();
+    let source = dir.path().join("source.txt");
+    let base = dir.path().join("output.erx");
+    fs::write(&source, vec![7; 12_000]).unwrap();
+    let mut staged = super::files::stage_file(
+        &source,
+        &base,
+        Some(4096),
+        &passphrase(),
+        &EncryptSettings::for_tests(false),
+        true,
+        &mut |_, _| true,
+    )
+    .unwrap();
+    assert!(staged.parts.len() > 2);
+    verify_reader(
+        SplitReader::open_staged(&staged.parts).unwrap(),
+        &passphrase(),
+        &mut |_, _| true,
+    )
+    .unwrap();
+    let original_paths: Vec<_> = staged
+        .parts
+        .iter()
+        .map(|part| part.final_path.clone())
+        .collect();
+    for (index, path) in original_paths.iter().enumerate() {
+        fs::write(path, [index as u8]).unwrap();
+    }
+    staged.parts[0].final_path = dir.path().join("missing").join("output.001.erx");
+    assert_eq!(
+        staged.commit(&base, true, true).unwrap_err(),
+        VaultError::Io
+    );
+    drop(staged);
+    for (index, path) in original_paths.iter().enumerate() {
+        assert_eq!(fs::read(path).unwrap(), [index as u8]);
+    }
+    assert_eq!(names(dir.path()).len(), original_paths.len() + 1);
 }
 
 #[test]

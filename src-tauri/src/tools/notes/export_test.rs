@@ -23,6 +23,7 @@ fn note_view(id: &str, title: &str, body: &str) -> NoteView {
         id: id.to_string(),
         title: title.to_string(),
         body: body.to_string(),
+        styles: vec![],
         created: 1_700_000_000,
         modified: 1_700_000_100,
     }
@@ -30,6 +31,29 @@ fn note_view(id: &str, title: &str, body: &str) -> NoteView {
 
 const VALID_ID: &str = "0123456789abcdef0123456789abcdef";
 const OTHER_ID: &str = "fedcba9876543210fedcba9876543210";
+
+#[test]
+fn oversized_combined_import_preserves_the_existing_notebook() {
+    // JSON represents each NUL with six bytes. Two notes fit, three do not.
+    let body = "\0".repeat(MAX_NOTE_BODY_BYTES);
+    let mut target = NotesData::new_empty();
+    target.add_note("first", &body, 1).unwrap();
+    target.add_note("second", &body, 1).unwrap();
+    let original_ids: Vec<_> = target.notes.iter().map(|note| note.id.clone()).collect();
+    let incoming = vec![target.notes[0].clone()];
+    assert_eq!(
+        super::export::append_notes(&mut target, incoming),
+        Err(NotesError::NotesTooLarge)
+    );
+    assert_eq!(target.notes.len(), 2);
+    assert!(
+        target
+            .notes
+            .iter()
+            .zip(original_ids)
+            .all(|(note, id)| note.id == id && note.body == body)
+    );
+}
 
 #[test]
 fn e1_note_to_plain_txt() {
@@ -138,8 +162,39 @@ fn r1_data() -> NotesData {
         format: NOTE_FORMAT_TEXT.to_string(),
         created: 1,
         modified: 1,
+        pinned: false,
+        styles: vec![],
     });
     data
+}
+
+#[test]
+fn encrypted_pins_round_trip_with_colliding_ids() {
+    let mut data = r1_data();
+    data.version = 2;
+    data.notes[0].pinned = true;
+    data.add_note("second", "body", 2).unwrap();
+    data.notes[1].pinned = true;
+    let bytes = export_bytes(
+        ExportKind::All(&data),
+        R1_WORDS,
+        &CreateSettings::for_tests(),
+    )
+    .unwrap();
+    assert!(matches!(
+        open_export_typed(&bytes, "wrong words").unwrap(),
+        ImportOutcome::WrongPassphrase
+    ));
+    let ImportOutcome::Opened(notes) = open_export_typed(&bytes, R1_WORDS).unwrap() else {
+        panic!("expected a readable backup");
+    };
+    assert_eq!(notes, data.notes);
+    let mut target = data.clone();
+    super::export::append_notes(&mut target, notes).unwrap();
+    target.validate().unwrap();
+    assert_ne!(target.notes[2].id, data.notes[0].id);
+    assert!(target.notes.iter().all(|note| note.pinned));
+    assert_eq!(target.notes[3].title, "second");
 }
 
 fn r1_new_export() -> Vec<u8> {
@@ -620,4 +675,53 @@ fn r4_prepare_no_secret_in_debug() {
     for word in R1_WORDS.split(' ') {
         assert!(!printed.contains(word));
     }
+}
+
+#[test]
+fn formatted_lines_survive_encrypted_exports_and_render_as_text() {
+    use super::model::{Alignment, LineKind, LineStyle};
+    let mut view = note_view(VALID_ID, "Example", "one\ntwo\nthree\nfour\nend");
+    view.styles = [
+        LineKind::Check,
+        LineKind::Done,
+        LineKind::Number,
+        LineKind::Number,
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(line, kind)| LineStyle {
+        line,
+        kind,
+        align: if line == 0 {
+            Alignment::Right
+        } else {
+            Alignment::Left
+        },
+    })
+    .collect();
+    for format in ["txt", "md"] {
+        assert!(
+            note_to_plain(&view, format)
+                .unwrap()
+                .ends_with("- [ ] one\n- [x] two\n1. three\n2. four\nend")
+        );
+    }
+    let mut data = NotesData::new_empty();
+    import_payload(&export_payload_single(&view).unwrap(), &mut data).unwrap();
+    assert_eq!(data.version, 2);
+    for kind in [ExportKind::Single(&view), ExportKind::All(&data)] {
+        let bytes = export_bytes(kind, R1_WORDS, &CreateSettings::for_tests()).unwrap();
+        assert!(matches!(
+            open_export_typed(&bytes, "incorrect").unwrap(),
+            ImportOutcome::WrongPassphrase
+        ));
+        let ImportOutcome::Opened(notes) = open_export_typed(&bytes, R1_WORDS).unwrap() else {
+            panic!("expected a formatted note");
+        };
+        assert_eq!(notes[0].styles, view.styles);
+        assert_eq!(notes[0].body, view.body);
+    }
+    view.styles[1].line = 0;
+    assert!(import_payload(&export_payload_single(&view).unwrap(), &mut data).is_err());
+    assert_eq!(data.notes.len(), 1);
 }

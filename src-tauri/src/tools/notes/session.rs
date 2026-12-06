@@ -12,8 +12,8 @@ use super::crypto::{CreateSettings, NotesKeys};
 use super::error::NotesError;
 use super::export::ImportOutcome;
 use super::model::{
-    MAX_AUTO_LOCK_MINUTES, MIN_AUTO_LOCK_MINUTES, Note, NotesData, PreviewMode, Settings,
-    default_title, preview_line,
+    LineStyle, MAX_AUTO_LOCK_MINUTES, MIN_AUTO_LOCK_MINUTES, Note, NotesData, PreviewMode,
+    Settings, default_title, preview_line,
 };
 use super::search::search_titles;
 use super::store::{LoadSource, NotesStore, SaveReport};
@@ -69,6 +69,7 @@ pub struct NoteListItem {
     pub id: String,
     pub title: String,
     pub preview: Option<String>,
+    pub pinned: bool,
     pub created: i64,
     pub modified: i64,
 }
@@ -81,6 +82,8 @@ pub struct NoteView {
     pub id: String,
     pub title: String,
     pub body: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub styles: Vec<LineStyle>,
     pub created: i64,
     pub modified: i64,
 }
@@ -478,6 +481,8 @@ impl NotesSession {
         self.pending_import = None;
         self.export_words.clear();
         self.export_retyped = false;
+        self.words.clear();
+        self.retyped = false;
         let Some(unlocked) = self.unlocked.take() else {
             return LockReport {
                 was_unlocked: false,
@@ -494,8 +499,6 @@ impl NotesSession {
             final_save_failed = true;
         }
         drop(unlocked);
-        self.words.clear();
-        self.retyped = false;
         LockReport {
             was_unlocked: true,
             final_save_failed,
@@ -612,6 +615,10 @@ impl NotesSession {
         indices.sort_by(|&left, &right| {
             let left = &unlocked.data.notes[left];
             let right = &unlocked.data.notes[right];
+            // Stable sorting preserves the user-defined order of pinned rows.
+            if left.pinned || right.pinned {
+                return right.pinned.cmp(&left.pinned);
+            }
             right
                 .modified
                 .cmp(&left.modified)
@@ -624,6 +631,7 @@ impl NotesSession {
                 NoteListItem {
                     id: note.id.clone(),
                     title: note.title.clone(),
+                    pinned: note.pinned,
                     preview: show_preview.then(|| preview_line(&note.body, PREVIEW_MAX_CHARS)),
                     created: note.created,
                     modified: note.modified,
@@ -645,6 +653,7 @@ impl NotesSession {
             id: note.id.clone(),
             title: note.title.clone(),
             body: note.body.clone(),
+            styles: note.styles.clone(),
             created: note.created,
             modified: note.modified,
         })
@@ -756,12 +765,19 @@ impl NotesSession {
             id: note.id.clone(),
             title: note.title.clone(),
             body: note.body.clone(),
+            styles: note.styles.clone(),
             created: note.created,
             modified: note.modified,
         })
     }
 
-    pub fn update_note(&mut self, id: &str, title: &str, body: &str) -> Result<(), NotesError> {
+    pub fn update_note(
+        &mut self,
+        id: &str,
+        title: &str,
+        body: &str,
+        styles: Vec<LineStyle>,
+    ) -> Result<(), NotesError> {
         let now = self.clock.now();
         let modified = self.clock.unix();
         let created = {
@@ -776,7 +792,56 @@ impl NotesSession {
         };
         let title = self.effective_title(title, created);
         let unlocked = self.unlocked.as_mut().ok_or(NotesError::NotUnlocked)?;
-        unlocked.data.update_note(id, &title, body, modified)?;
+        unlocked
+            .data
+            .update_note(id, &title, body, modified, styles)?;
+        unlocked.dirty = true;
+        unlocked.save_failed = false;
+        unlocked.last_edit = Some(now);
+        unlocked.last_activity = now;
+        Ok(())
+    }
+
+    /// Store pin order in the encrypted notes array. An anchor identifies
+    /// a position even when the list is filtered by a search.
+    pub fn set_pin(
+        &mut self,
+        id: &str,
+        pinned: bool,
+        anchor: Option<&str>,
+        after: bool,
+    ) -> Result<(), NotesError> {
+        let now = self.clock.now();
+        let unlocked = self.unlocked.as_mut().ok_or(NotesError::NotUnlocked)?;
+        let data = &mut unlocked.data;
+        let from = data.find_index(id).ok_or(NotesError::NoteNotFound)?;
+        let destination = if let Some(other) = anchor {
+            let to = data.find_index(other).ok_or(NotesError::NoteNotFound)?;
+            if !pinned || !data.notes[from].pinned || !data.notes[to].pinned || from == to {
+                return Err(NotesError::DataInvalid);
+            }
+            to + usize::from(after) - usize::from(from < to)
+        } else if data.notes[from].pinned == pinned {
+            return Ok(());
+        } else if pinned {
+            0
+        } else {
+            from
+        };
+
+        if pinned && !data.notes[from].pinned {
+            let old_version = data.version;
+            data.version = 2;
+            data.notes[from].pinned = true;
+            if let Err(error) = super::export::check_payload_size(data) {
+                data.notes[from].pinned = false;
+                data.version = old_version;
+                return Err(error);
+            }
+        }
+        let mut note = data.notes.remove(from);
+        note.pinned = pinned;
+        data.notes.insert(destination, note);
         unlocked.dirty = true;
         unlocked.save_failed = false;
         unlocked.last_edit = Some(now);
@@ -815,9 +880,16 @@ impl NotesSession {
         let current = normalize_passphrase(current_typed);
         validate_typed_words_with(current.as_str(), NOTES_WORD_LIMITS)
             .map_err(|error| NotesError::Words(error.to_string()))?;
-        // Drop the loaded notes at once: they are only the proof that the
-        // current words open the file.
-        drop(self.store.load(current.as_str())?);
+        let loaded = self.store.load(current.as_str())?;
+        let used_backup = loaded.source == LoadSource::Backup;
+        drop(loaded);
+
+        // Restore a usable main file before rotation retires the old backup.
+        if used_backup {
+            let unlocked = self.unlocked.as_mut().ok_or(NotesError::NotUnlocked)?;
+            self.store.save(&unlocked.keys, &unlocked.data, false)?;
+            unlocked.main_is_good = true;
+        }
 
         let (keys, report) = {
             let unlocked = self.unlocked.as_ref().ok_or(NotesError::NotUnlocked)?;

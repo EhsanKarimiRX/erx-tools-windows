@@ -82,9 +82,9 @@ The part header is not a security feature. It only lets the app give a friendly 
 
 ## 8. Safe writing
 
-- The original file or folder is never changed or deleted. When encrypting, an existing output is replaced only when the user explicitly ticks the replace option; otherwise the app does not encrypt. When decrypting, an existing file is not touched: a number is added to the name instead (for example `photo.jpg` becomes `photo (1).jpg`).
+- The original file or folder is never changed or deleted. When encrypting, replacing an existing output requires the replace option. When decrypting, existing outputs are numbered by default (for example `photo.jpg` becomes `photo (1).jpg`). The replace option applies to restored files, with numbering used for names that collide with any encrypted input part. Restored folders always use a new name when needed.
 - The output is first written under a temporary name (`<final name>.<random token>.erxtmp`).
-- After writing, the app reads the new file back and decrypts it into nothing to check it (verify-after-writing). Only then are the temporary files renamed to their final names. If the check fails, the new file is removed.
+- When Verify after writing is enabled, the app decrypts the temporary parts to check them before publishing any output. A failed or cancelled check discards the temporary parts. During split replacement, the app holds the previous outputs under `.erxrollback` names until all new parts are in place, and attempts to restore them if publication fails. A hard interruption during publication can leave those files in the output folder.
 - Cancel removes the temporary files. Temporary files left by a crash or End task are removed when the next encryption or decryption starts in the same output folder, if they are at least one hour old.
 - The app names the output after the original file without its type (for example `photo.jpg` becomes `photo.erx`). The real name is stored inside the encryption and comes back when you decrypt.
 
@@ -94,6 +94,7 @@ The part header is not a security feature. It only lets the app give a friendly 
 - The words are drawn with Windows randomness and rejection sampling (no modulo bias). All words in one passphrase are different. A word position can be replaced at most 3 times; a replaced word is not shown again in the same session. After the user confirms that the words are saved, the passphrase is frozen.
 - The words are created and kept in the Rust code. The web page receives them only to display them and never sends them back for encryption.
 - Keys and passphrase buffers are wiped from memory when they are no longer needed.
+- Copy words uses the Windows clipboard with the history and cloud-sync exclusion formats. The app clears its own copy after about 30 seconds. Other apps can read the current clipboard while the words are there.
 
 | Words | Entropy (about) |
 |---|---|

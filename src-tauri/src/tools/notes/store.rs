@@ -1,15 +1,15 @@
 //! Saving and loading the notes file on disk: atomic saves, one backup and
 //! recovery. Every operation works on one folder chosen by the caller.
 
-use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, SystemTime};
 
 use super::crypto::{CreateSettings, NotesKeys, create, open};
 use super::error::NotesError;
-use super::format::MAX_FILE_BYTES;
+use super::format::{HEADER_LEN, Header, MAX_FILE_BYTES};
 use super::model::NotesData;
 
 /// The current notes file.
@@ -188,7 +188,15 @@ impl NotesStore {
         for entry in entries.flatten() {
             let name = entry.file_name();
             let name = name.to_string_lossy();
-            if !name.starts_with(prefix.as_str()) || !name.ends_with(suffix.as_str()) {
+            let token = name
+                .strip_prefix(prefix.as_str())
+                .and_then(|rest| rest.strip_suffix(suffix.as_str()));
+            if !token.is_some_and(|token| {
+                token.len() == 8
+                    && token
+                        .bytes()
+                        .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+            }) {
                 continue;
             }
             let metadata = match entry.metadata() {
@@ -232,24 +240,26 @@ impl NotesStore {
         verify: &mut dyn FnMut(&[u8]) -> bool,
     ) -> Result<PathBuf, NotesError> {
         let temp_path = self.new_temp_path()?;
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp_path)
+            .map_err(|_| NotesError::Io)?;
         let write_result = (|| -> io::Result<()> {
-            let mut file = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&temp_path)?;
             file.write_all(file_bytes)?;
             file.flush()?;
             file.sync_all()?;
             Ok(())
         })();
+        drop(file);
         if write_result.is_err() {
             let _ = remove_retry(self.ops.as_ref(), &temp_path, self.retry);
             return Err(NotesError::Io);
         }
 
-        let read_back = match fs::read(&temp_path) {
-            Ok(bytes) => bytes,
-            Err(_) => {
+        let read_back = match self.read_optional(&temp_path) {
+            Ok(Some(bytes)) => bytes,
+            _ => {
                 let _ = remove_retry(self.ops.as_ref(), &temp_path, self.retry);
                 return Err(NotesError::Io);
             }
@@ -304,7 +314,12 @@ impl NotesStore {
                 })
             }
             BackupPolicy::ReplaceWithNew => {
-                if rename_retry(self.ops.as_ref(), &temp, &main, self.retry).is_err() {
+                // Retire the old backup before publishing a notebook with new keys.
+                // The caller ensures the old main can still be opened at this point.
+                let retired = remove_retry(self.ops.as_ref(), &backup, self.retry);
+                if retired.is_err_and(|error| error.kind() != io::ErrorKind::NotFound)
+                    || rename_retry(self.ops.as_ref(), &temp, &main, self.retry).is_err()
+                {
                     let _ = remove_retry(self.ops.as_ref(), &temp, self.retry);
                     return Err(NotesError::Io);
                 }
@@ -316,28 +331,40 @@ impl NotesStore {
                     }
                     let _ = remove_retry(self.ops.as_ref(), &temp2, self.retry);
                 }
-                let _ = remove_retry(self.ops.as_ref(), &backup, self.retry);
                 Ok(SaveReport {
-                    old_backup_gone: !backup.exists(),
+                    old_backup_gone: true,
                 })
             }
         }
     }
 
     fn read_optional(&self, path: &Path) -> Result<Option<Vec<u8>>, NotesError> {
-        let metadata = match fs::metadata(path) {
-            Ok(metadata) => metadata,
+        let mut file = match File::open(path) {
+            Ok(file) => file,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(_) => return Err(NotesError::Io),
         };
+        let metadata = file.metadata().map_err(|_| NotesError::Io)?;
+        if !metadata.is_file() {
+            return Err(NotesError::Io);
+        }
         if metadata.len() > MAX_FILE_BYTES as u64 {
+            let mut header = [0; HEADER_LEN];
+            if file.read_exact(&mut header).is_ok()
+                && matches!(Header::parse(&header), Err(NotesError::UnsupportedVersion))
+            {
+                return Err(NotesError::UnsupportedVersion);
+            }
             return Err(NotesError::FileTooLarge);
         }
-        match fs::read(path) {
-            Ok(bytes) => Ok(Some(bytes)),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-            Err(_) => Err(NotesError::Io),
+        let mut bytes = Vec::new();
+        file.take(MAX_FILE_BYTES as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| NotesError::Io)?;
+        if bytes.len() > MAX_FILE_BYTES {
+            return Err(NotesError::FileTooLarge);
         }
+        Ok(Some(bytes))
     }
 
     fn open_notes(
@@ -374,10 +401,9 @@ impl NotesStore {
     /// Loads the main file, or the backup when the main file is missing or
     /// damaged. Never writes anything.
     pub fn load(&self, normalized_words: &str) -> Result<LoadedNotes, NotesError> {
-        let main = self.read_optional(&self.main_path())?;
-        let main_existed = main.is_some();
-        let main_error = match main {
-            Some(bytes) => match Self::open_notes(&bytes, normalized_words) {
+        let mut main_header = None;
+        let main_error = match self.read_optional(&self.main_path()) {
+            Ok(Some(bytes)) => match Self::open_notes(&bytes, normalized_words) {
                 Ok((keys, data)) => {
                     return Ok(LoadedNotes {
                         keys,
@@ -385,9 +411,17 @@ impl NotesStore {
                         source: LoadSource::Main,
                     });
                 }
-                Err(error) => Some(error),
+                Err(error) => {
+                    if error == NotesError::WrongPassphraseOrHeader {
+                        main_header = bytes
+                            .get(..HEADER_LEN)
+                            .and_then(|header| Header::parse(header).ok());
+                    }
+                    Some(error)
+                }
             },
-            None => None,
+            Ok(None) => None,
+            Err(error) => Some(error),
         };
 
         if let Some(error) = &main_error
@@ -399,20 +433,29 @@ impl NotesStore {
             return Err(error.clone());
         }
 
-        let Some(bytes) = self.read_optional(&self.backup_path())? else {
-            return Err(if main_existed {
-                main_error.unwrap_or(NotesError::NoNotesFile)
-            } else {
-                NotesError::NoNotesFile
-            });
+        let bytes = match self.read_optional(&self.backup_path()) {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) => return Err(main_error.unwrap_or(NotesError::NoNotesFile)),
+            Err(error) => return Err(main_error.unwrap_or(error)),
         };
 
         match Self::open_notes(&bytes, normalized_words) {
-            Ok((keys, data)) => Ok(LoadedNotes {
-                keys,
-                data,
-                source: LoadSource::Backup,
-            }),
+            Ok((keys, data)) => {
+                if let Some(main) = main_header {
+                    let backup = keys.header()?;
+                    // A normal save preserves both fields. Either one can be
+                    // damaged in the main file. A different UUID and salt can
+                    // indicate an old backup left by a passphrase change.
+                    if main.file_uuid != backup.file_uuid && main.salt != backup.salt {
+                        return Err(NotesError::WrongPassphraseOrHeader);
+                    }
+                }
+                Ok(LoadedNotes {
+                    keys,
+                    data,
+                    source: LoadSource::Backup,
+                })
+            }
             Err(error) => {
                 if matches!(
                     error,
@@ -420,11 +463,7 @@ impl NotesStore {
                 ) {
                     return Err(error);
                 }
-                if main_existed {
-                    Err(main_error.unwrap_or(error))
-                } else {
-                    Err(error)
-                }
+                Err(main_error.unwrap_or(error))
             }
         }
     }

@@ -33,11 +33,19 @@ pub fn run() {
             let handle = app.handle().clone();
             if tools::notes::window::init(&handle) {
                 tools::notes::commands::init(&handle);
-                tools::notes::clipboard::init(&handle);
             }
+            tools::notes::clipboard::init(&handle);
             Ok(())
         })
         .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event
+                && window.label() == tools::notes::commands::NOTES_WINDOW_LABEL
+                && window
+                    .emit_to(window.label(), "notes://close-requested", ())
+                    .is_ok()
+            {
+                api.prevent_close();
+            }
             // Awake R7: closing the app while Awake is on must ask the user
             // first. This handler also looks after the Secure Notes window
             // below; nothing else chains here today.
@@ -115,6 +123,7 @@ pub fn run() {
             tools::notes::commands::notes_get_note,
             tools::notes::commands::notes_create_note,
             tools::notes::commands::notes_update_note,
+            tools::notes::commands::notes_set_pin,
             tools::notes::commands::notes_delete_note,
             tools::notes::commands::notes_finish_create,
             tools::notes::commands::notes_unlock,
@@ -146,6 +155,7 @@ pub fn run() {
             tools::vault::commands::vault_generate_passphrase,
             tools::vault::commands::vault_refresh_word,
             tools::vault::commands::vault_confirm_saved,
+            tools::vault::commands::vault_copy_passphrase,
             tools::vault::commands::vault_clear_passphrase,
             tools::vault::commands::vault_pick_source_file,
             tools::vault::commands::vault_pick_vault_file,

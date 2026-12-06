@@ -427,7 +427,7 @@ export default function SettingsScreen({ onBack }: SettingsScreenProps) {
                   disabled={saving}
                 >
                   <option value="titles">Titles only</option>
-                  <option value="first-line">First line</option>
+                  <option value="first-line">Titles and first line</option>
                 </select>
               </div>
 

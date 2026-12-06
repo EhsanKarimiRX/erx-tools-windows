@@ -30,6 +30,7 @@ export interface UnlockOutcome {
 
 /** One row of the note list. */
 export interface NoteListItem {
+  pinned: boolean;
   id: string;
   title: string;
   preview: string | null;
@@ -37,11 +38,18 @@ export interface NoteListItem {
   modified: number;
 }
 
+export interface LineStyle {
+  line: number;
+  kind: "plain" | "check" | "done" | "number";
+  align: "auto" | "left" | "right";
+}
+
 /** One note with its text. */
 export interface NoteView {
   id: string;
   title: string;
   body: string;
+  styles?: LineStyle[];
   created: number;
   modified: number;
 }

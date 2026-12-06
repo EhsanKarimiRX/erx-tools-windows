@@ -478,7 +478,11 @@ pub fn decrypt_stream<R: Read, W: Write>(
         count: 0,
     };
     let mut sink = if header.is_compressed() {
-        Sink::Zstd(Box::new(zstd::stream::write::Decoder::new(hashing)?))
+        let mut decoder = zstd::stream::write::Decoder::new(hashing)?;
+        // Existing Vault files use level 3. Cap windows accepted from inputs
+        // so a frame cannot ask the decoder for a multi-gigabyte allocation.
+        decoder.window_log_max(27)?;
+        Sink::Zstd(Box::new(decoder))
     } else {
         Sink::Plain(hashing)
     };
@@ -547,6 +551,9 @@ pub fn decrypt_stream<R: Read, W: Write>(
         return Err(VaultError::IntegrityMismatch);
     }
     let meta = FileMeta::decode(meta_bytes)?;
+    if !progress(consumed) {
+        return Err(VaultError::Cancelled);
+    }
     inner.flush()?;
     Ok(DecryptSummary {
         output_bytes: count,

@@ -407,18 +407,10 @@ fn report(
     true
 }
 
-fn remove_parts(parts: &[PathBuf]) {
-    for part in parts {
-        let _ = fs::remove_file(part);
-    }
-}
-
-/// Encrypts the source file; optionally verifies the result afterwards.
+/// Encrypts the source file and optionally verifies it before publishing.
 ///
 /// `passphrase` is the normalized passphrase of the confirmed session.
-/// A cancel during encryption leaves no files. A failed check removes the
-/// new files (the original is never touched); a cancel during the check
-/// keeps them and reports `verified: false`.
+/// Cancellation or a failed check discards the temporary output.
 pub fn run_encrypt(
     job: &EncryptJob,
     passphrase: &str,
@@ -434,7 +426,7 @@ pub fn run_encrypt(
         phase: Phase::Deriving,
     });
     let mut throttle = Throttle::new(PROGRESS_INTERVAL);
-    let result = folder::encrypt_path(
+    let result = folder::stage_path(
         &job.source,
         &base,
         job.part_size.limit_bytes(),
@@ -443,8 +435,8 @@ pub fn run_encrypt(
         job.overwrite,
         &mut |done: u64, total: u64| report(cancel, &mut throttle, emit, done, total),
     );
-    let summary = match result {
-        Ok(summary) => summary,
+    let staged = match result {
+        Ok(staged) => staged,
         Err(VaultError::Cancelled) => return Ok(EncryptOutcome::Cancelled),
         Err(error) => return Err(error),
     };
@@ -454,20 +446,22 @@ pub fn run_encrypt(
         emit(VaultEvent::Phase {
             phase: Phase::Verifying,
         });
-        let first = summary.parts.first().ok_or(VaultError::Internal)?;
         let mut verify_throttle = Throttle::new(PROGRESS_INTERVAL);
-        let checked = verify::verify_file(first, passphrase, &mut |done: u64, total: u64| {
-            report(cancel, &mut verify_throttle, emit, done, total)
+        let checked = SplitReader::open_staged(&staged.parts).and_then(|reader| {
+            verify::verify_reader(reader, passphrase, &mut |done: u64, total: u64| {
+                report(cancel, &mut verify_throttle, emit, done, total)
+            })
         });
         match checked {
             Ok(()) => verified = true,
-            Err(VaultError::Cancelled) => {}
-            Err(_) => {
-                remove_parts(&summary.parts);
-                return Err(VaultError::VerifyFailed);
-            }
+            Err(VaultError::Cancelled) => return Ok(EncryptOutcome::Cancelled),
+            Err(_) => return Err(VaultError::VerifyFailed),
         }
     }
+    if cancel.load(Ordering::Relaxed) {
+        return Ok(EncryptOutcome::Cancelled);
+    }
+    let summary = staged.commit(&base, job.part_size.limit_bytes().is_some(), job.overwrite)?;
 
     Ok(EncryptOutcome::Done {
         parts: summary.parts,

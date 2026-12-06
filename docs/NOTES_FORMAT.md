@@ -1,6 +1,6 @@
 # ERX Secure Notes container format (version 1)
 
-Work in progress for ERX Tools 0.5.1 (first written for 0.5.0). This document describes the encrypted container (header and encrypted body), the notes data (the payload) inside it, how the file is saved to disk, and the exported `.erxnote` files (section 12). The folder is chosen by the app.
+This document describes the encrypted container (header and encrypted body), the notes data (the payload) inside it, how the file is saved to disk, and the exported `.erxnote` files (section 12) in ERX Tools 0.5.3. The folder is chosen by the app.
 
 The source code in `src-tauri/src/tools/notes/` is the final truth (`format.rs`, `crypto.rs`, `model.rs`, `search.rs`, `error.rs`). All integers are little-endian unless a section says otherwise. The format has not been audited by a security professional.
 
@@ -75,13 +75,13 @@ For the first file (`create_new`) there is no old main file, so the backup is no
 
 For a normal save the backup is the previous version of the file: it has the same words and the same keys as the main file had, and it opens with the same words. When a passphrase change succeeds, the backup is a copy of the new file instead.
 
-Loading tries the main file first. The backup is used when the main file is missing or damaged. A file made by a newer version is never replaced by the backup: `UnsupportedVersion` and `DataTooNew` are returned at once. Wrong words and a damaged header give the same error, so both files are tried. Loading never writes.
+Loading tries the main file first. The backup is used when the main file is missing or damaged. A file made by a newer version is never replaced by the backup: `UnsupportedVersion` and `DataTooNew` are returned at once. Wrong words and a damaged header give the same error, so both files are tried. When this happens and both headers can be parsed, a backup with a different UUID and salt is refused because it may predate a passphrase change. Loading never writes.
 
 After a load from the backup the next save does not copy the damaged main file over the good backup. The main file is replaced and the backup is left alone; after one successful save the main file is good again.
 
 A crash between the two moves leaves the backup as the last good version, so only the last edit can be lost. If the old main file was already moved and the new file was not moved in yet, the main file is missing and loading uses the backup. A temporary file left by a crash is removed at a later save once it is at least one hour old; only files with the temporary name pattern are touched.
 
-A passphrase change writes a new file with the new words and new keys: a new UUID, salt, data key and body key. The new file is moved to the main name, and the backup is replaced by a copy of the same new file, so both files open with the new words. If writing the new backup fails, the store removes the old backup. If that fails too, the save reports `old_backup_gone = false`, because the old backup would still open with the old words.
+A passphrase change writes and verifies a temporary file with a new UUID, salt, data key and body key. If the session had to open from the backup, it first restores a readable main file. The store removes the old backup before publishing the new main file. If removal fails, the passphrase change fails and the old main stays in place. Once the new main is in place, the store writes a backup with the new keys. A write failure or interruption during these steps can leave a readable main file as the only copy. Earlier exports still use the words chosen at export time.
 
 What this does not do:
 
@@ -105,7 +105,7 @@ The payload is UTF-8 JSON. With default settings and one note it looks exactly l
 
 | Field | Type | Rule |
 |---|---|---|
-| `version` | number | Payload version, currently `1`. |
+| `version` | number | Payload version `1` or `2`. |
 | `settings.preview` | string | `"titles"` or `"first-line"`. |
 | `settings.autoLockMinutes` | number | Whole minutes, `1` to `240`; default `10`. |
 | `notes[].id` | string | Exactly 32 lower-case hex characters (`0-9`, `a-f`), unique within the file. |
@@ -114,6 +114,14 @@ The payload is UTF-8 JSON. With default settings and one note it looks exactly l
 | `notes[].format` | string | Must be `"text"`. |
 | `notes[].created` | number | Unix seconds, not negative. |
 | `notes[].modified` | number | Unix seconds, not negative. |
+| `notes[].pinned` | boolean | Version 2 stores `true` for pinned notes. An omitted flag means unpinned. |
+| `notes[].styles` | array | Optional in version 2. Each entry describes one line with `line`, `kind` and `align`. |
+
+The first pin, formatted edit or import containing either feature upgrades the encrypted payload to version 2. The outer container stays at version 1. Clearing all formatting and pins keeps the upgraded payload version. Opening an upgraded notebook or restoring its full backup requires ERX Tools 0.5.3 or later.
+
+The body contains plain text. Line numbers start at zero and count LF separators. Style entries must be strictly increasing and refer to existing lines. The permitted kinds are `plain`, `check`, `done` and `number`. Alignment is `auto`, `left` or `right`. Missing entries mean plain text with automatic alignment. Consecutive numbered lines form one list.
+
+Pinned notes appear first in array order. New pins go to the top. Reordering leaves modification timestamps intact. Full backups preserve pin order and restored pins follow existing pins. Single-note exports carry only the note content and metadata described in section 12 and import unpinned.
 
 The limits are 10,000 notes and 64 MiB (67,108,864 bytes) for the whole payload. A payload outside these limits is refused.
 
@@ -221,7 +229,9 @@ The Argon2 settings are stored in the header, as for notebook files, so an expor
 **Payload.** Two shapes, both UTF-8 JSON:
 
 - A backup of all notes: the same JSON as section 7, including the settings.
-- A single note: a JSON object `{"note": ...}` whose value has the fields of the note view: `id`, `title`, `body`, `created`, `modified`.
+- A single note uses `{"note": ...}` with `id`, `title`, `body`, `created`, `modified` and optional `styles`. Older readers that ignore styles recover only the text.
+
+Both encrypted shapes preserve line formatting. Plain text and Markdown exports render checklists with `- [ ]` and `- [x]` and use decimal list numbers. They omit alignment. Importing a plain file treats the markers as text.
 
 Reading tries the section 7 shape first. A payload from a newer version is refused with `DataTooNew`. Otherwise the single-note shape is read, and the note gets the format `text`.
 

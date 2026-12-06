@@ -19,7 +19,9 @@ use std::time::{Duration, SystemTime};
 use super::archive::{self, ArchiveReader, ArchiveWriter};
 use super::engine::{self, EncryptSettings};
 use super::error::VaultError;
-use super::files::{self, DecryptFileSummary, EncryptFileSummary};
+#[cfg(test)]
+use super::files::EncryptFileSummary;
+use super::files::{self, DecryptFileSummary, StagedEncryption};
 use super::format::{HEADER_LEN, Header};
 use super::meta::{FileMeta, KIND_FOLDER};
 use super::names::safe_file_name;
@@ -174,7 +176,7 @@ pub fn plan_folder(
     })
 }
 
-/// Encrypts a file or a folder: same signature as `files::encrypt_file`.
+#[cfg(test)]
 pub fn encrypt_path(
     source: &Path,
     base: &Path,
@@ -184,20 +186,14 @@ pub fn encrypt_path(
     overwrite: bool,
     progress: &mut dyn FnMut(u64, u64) -> bool,
 ) -> Result<EncryptFileSummary, VaultError> {
-    if source.is_dir() {
-        encrypt_folder(
-            source, base, part_limit, passphrase, settings, overwrite, progress,
-        )
-    } else {
-        files::encrypt_file(
-            source, base, part_limit, passphrase, settings, overwrite, progress,
-        )
-    }
+    stage_path(
+        source, base, part_limit, passphrase, settings, overwrite, progress,
+    )?
+    .commit(base, part_limit.is_some(), overwrite)
 }
 
-/// Encrypts a whole folder into `base` (`name.erx`, or `name.001.erx`...).
-/// `progress(done, total)` counts archive bytes; returning false cancels.
-pub fn encrypt_folder(
+/// Encrypts a file or folder into temporary parts for verification and publication.
+pub(super) fn stage_path(
     source: &Path,
     base: &Path,
     part_limit: Option<u64>,
@@ -205,7 +201,29 @@ pub fn encrypt_folder(
     settings: &EncryptSettings,
     overwrite: bool,
     progress: &mut dyn FnMut(u64, u64) -> bool,
-) -> Result<EncryptFileSummary, VaultError> {
+) -> Result<StagedEncryption, VaultError> {
+    if source.is_dir() {
+        stage_folder(
+            source, base, part_limit, passphrase, settings, overwrite, progress,
+        )
+    } else {
+        files::stage_file(
+            source, base, part_limit, passphrase, settings, overwrite, progress,
+        )
+    }
+}
+
+/// Encrypts a whole folder into `base` (`name.erx`, or `name.001.erx`...).
+/// `progress(done, total)` counts archive bytes; returning false cancels.
+fn stage_folder(
+    source: &Path,
+    base: &Path,
+    part_limit: Option<u64>,
+    passphrase: &str,
+    settings: &EncryptSettings,
+    overwrite: bool,
+    progress: &mut dyn FnMut(u64, u64) -> bool,
+) -> Result<StagedEncryption, VaultError> {
     let name = folder_name(source)?;
     let meta = FileMeta::folder(&name)?;
     let dir = parent_dir(base);
@@ -229,22 +247,7 @@ pub fn encrypt_folder(
         &meta,
         &mut |done: u64| progress(done, total),
     )?;
-    let parts = writer.finish()?;
-
-    let mut output_bytes = 0u64;
-    for part in &parts {
-        let size = fs::metadata(&part.temp)
-            .map(|metadata| metadata.len())
-            .unwrap_or(0);
-        output_bytes = output_bytes.saturating_add(size);
-    }
-    files::commit(base, &parts, split, overwrite)?;
-
-    Ok(EncryptFileSummary {
-        parts: parts.into_iter().map(|part| part.final_path).collect(),
-        input_bytes: total,
-        output_bytes,
-    })
+    Ok(StagedEncryption::new(writer.finish()?, total))
 }
 
 /// True when the vault file starts a folder archive (read from the header,
@@ -350,7 +353,7 @@ pub fn decrypt_folder(
 
     let final_path = restored_folder_path(fallback_path, &summary.meta.name)?;
     fs::remove_file(temp_root.join(INCOMPLETE_MARKER)).map_err(VaultError::from)?;
-    files::rename_with_retry(&temp_root, &final_path).map_err(|_| VaultError::Io)?;
+    files::rename_with_retry(&temp_root, &final_path, false).map_err(files::publish_error)?;
     guard.keep = true;
     Ok(DecryptFileSummary {
         output_path: final_path,

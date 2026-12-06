@@ -346,6 +346,14 @@ impl PassphraseSession {
         if !self.confirmed {
             return Err(PassphraseError::NotConfirmed);
         }
+        self.words_for_copy()
+    }
+
+    /// Joins the current words without requiring confirmation.
+    pub(crate) fn words_for_copy(&self) -> Result<Zeroizing<String>, PassphraseError> {
+        if self.slots.is_empty() {
+            return Err(PassphraseError::NoPassphrase);
+        }
         // Pre-sized (12 words * 16 bytes is more than enough) so the buffer
         // never reallocates and leaves an unwiped copy behind.
         let mut joined = Zeroizing::new(String::with_capacity(MAX_WORDS * 16));

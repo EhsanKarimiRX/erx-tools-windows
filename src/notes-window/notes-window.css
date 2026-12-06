@@ -397,35 +397,160 @@
 /* ---------- Notes screen: list and editor ---------- */
 
 .nw-notes {
+  --list-width: min(620px, 100%);
+  --sidebar: clamp(158px, 30%, 320px);
+  --slide: 280ms cubic-bezier(.22, .8, .22, 1);
+  position: relative;
+  isolation: isolate;
   height: 100%;
   min-height: 0;
-  display: grid;
-  grid-template-columns: clamp(200px, 30%, 320px) 1fr;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 10px;
   overflow: hidden;
 }
 
+.nw-list-pane, .nw-editor-pane {
+  position: absolute;
+  inset-block: 0;
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
 .nw-list-pane {
-  min-height: 0;
+  left: calc((100% - var(--list-width)) / 2);
+  width: var(--list-width);
   display: flex;
   flex-direction: column;
   gap: 8px;
   overflow: hidden;
   padding: 14px;
-  background: var(--surface);
-  border-right: 1px solid var(--border);
+  transition: left var(--slide), width var(--slide);
+}
+
+.has-tabs .nw-list-pane {
+  left: 0;
+  width: var(--sidebar);
+}
+
+.nw-add {
+  position: absolute;
+  z-index: 2;
+  top: 15px;
+  right: calc((100% - var(--list-width)) / 2 + 15px);
+  width: 116px;
+  height: 36px;
+  padding: 0;
+  transition: right var(--slide), width var(--slide), gap var(--slide);
+}
+
+.nw-add span {
+  overflow: hidden;
+  white-space: nowrap;
+  max-width: 82px;
+  transition: max-width var(--slide), opacity 150ms;
+}
+
+.has-tabs .nw-add {
+  right: 15px;
+  width: 36px;
+  gap: 0;
+}
+
+.has-tabs .nw-add span {
+  max-width: 0;
+  opacity: 0;
 }
 
 .nw-editor-pane {
-  min-height: 0;
-  overflow-y: auto;
-  padding: 20px;
-  background: var(--surface);
+  right: 0;
+  left: calc(var(--sidebar) + 10px);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateX(22px);
+  transition: opacity 150ms, transform var(--slide), visibility 0s 160ms;
+}
+
+.has-tabs .nw-editor-pane {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition-delay: 80ms, 60ms, 0s;
+}
+
+.nw-tabs {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  margin-right: 44px;
+  min-height: 36px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.nw-tab {
+  display: flex;
+  align-items: center;
+  flex: 0 1 156px;
+  min-width: 94px;
+  height: 36px;
+  padding: 0 3px;
+  border-radius: 7px;
+  color: var(--text-muted);
+  background: var(--bg);
+}
+
+.nw-tab.current {
+  color: var(--text);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  box-shadow: inset 0 -2px var(--accent);
+}
+
+.nw-tab button {
+  background: transparent;
+  color: inherit;
+  border: 0;
+  border-radius: 5px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.nw-tab button:first-child {
+  flex: 1;
+  height: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: start;
+}
+
+.nw-tab button:last-child {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+}
+
+.nw-tab button:hover:enabled {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+
+.nw-root .nw-tab button:focus-visible {
+  outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nw-list-pane, .nw-editor-pane, .nw-add, .nw-add span {
+    transition: none;
+  }
 }
 
 .nw-pane-head {
+  min-height: 36px;
   flex: 0 0 auto;
   display: flex;
   align-items: center;
@@ -457,6 +582,7 @@
 
 .nw-list {
   flex: 1 1 auto;
+  overflow-anchor: none;
   list-style: none;
   margin: 0;
   padding: 0;
@@ -465,6 +591,88 @@
   gap: 4px;
   overflow-y: auto;
   min-height: 0;
+}
+
+.nw-pin-menu {
+  position: fixed;
+  z-index: 5;
+  width: 156px;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  box-shadow: 0 5px 16px #0002;
+}
+
+.nw-pin-menu button, .nw-pin-handle {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  padding: 7px 10px;
+  width: 100%;
+  cursor: pointer;
+}
+
+.nw-pin-menu button:hover, .nw-pin-handle:hover {
+  background: var(--bg);
+}
+
+.nw-pin-handle {
+  flex: 0 0 28px;
+  justify-content: center;
+  padding: 8px 0;
+  color: var(--accent);
+  cursor: grab;
+  touch-action: none;
+}
+
+.nw-pin-handle:active {
+  cursor: grabbing;
+  background: var(--bg);
+}
+
+.nw-list [data-pin] .nw-list-item {
+  padding-left: 3px;
+  gap: 3px;
+}
+
+.nw-list [data-pin] {
+  user-select: none;
+}
+
+.nw-list .nw-dragging {
+  cursor: grabbing;
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+  border-radius: 8px;
+}
+
+.nw-list .nw-dragging .nw-list-item {
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
+  transform: translateY(var(--drag-y, 0px));
+  scale: .97;
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  box-shadow: 0 6px 16px #0003;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .nw-list [data-pin] .nw-list-item {
+    transition: scale 160ms ease-out, background-color 160ms ease-out, box-shadow 160ms ease-out;
+  }
+}
+
+.nw-list [data-drop="before"] .nw-list-item {
+  box-shadow: inset 0 2px var(--accent);
+}
+
+.nw-list [data-drop="after"] .nw-list-item {
+  box-shadow: inset 0 -2px var(--accent);
 }
 
 .nw-list-item {
@@ -544,6 +752,10 @@
   border-color: var(--border-strong);
 }
 
+.nw-list-title, .nw-list-preview {
+  text-align: start;
+}
+
 .nw-list-title {
   font-weight: 600;
   font-size: 14px;
@@ -555,9 +767,8 @@
 .nw-list-preview {
   color: var(--text-muted);
   font-size: 12.5px;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   overflow: hidden;
 }
 
@@ -570,7 +781,9 @@
   margin: 8px 0;
 }
 
-.nw-editor {
+.nw-edit-fields {
+  min-height: 0;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -599,8 +812,8 @@
 .nw-editor-body {
   flex: 1 1 auto;
   width: 100%;
-  min-height: 200px;
-  resize: none;
+  min-height: 64px;
+  overflow-y: auto;
   font: inherit;
   line-height: 1.6;
   padding: 8px 0;
@@ -609,9 +822,106 @@
   color: var(--text);
 }
 
-.nw-root .nw-editor-body:focus,
-.nw-root .nw-editor-body:focus-visible {
+.nw-format {
+  display: flex;
+  gap: 3px;
+  align-self: flex-start;
+  padding: 2px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.nw-format button[aria-pressed="true"] {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+}
+
+.nw-format button:nth-child(3) {
+  margin-left: 6px;
+}
+
+.nw-editor-body .ProseMirror {
+  min-height: 100%;
   outline: none;
+  overflow-wrap: anywhere;
+  counter-reset: item;
+}
+
+.nw-editor-body p {
+  margin: 0;
+  position: relative;
+  min-height: 1.6em;
+  text-align: start;
+}
+
+.nw-editor-body p[data-align="left"] { text-align: left; }
+.nw-editor-body p[data-align="right"] { text-align: right; }
+.nw-editor-body p:not([data-kind="number"]) { counter-set: item 0; }
+.nw-editor-body p[data-kind="number"] { counter-increment: item; }
+.nw-editor-body p:not([data-kind="plain"]) { padding-inline-start: 2.4em; }
+.nw-editor-body p[data-kind="done"] span {
+  text-decoration: line-through;
+  color: var(--text-muted);
+}
+
+.nw-editor-body p[data-kind="number"]::before,
+.nw-editor-body p button {
+  position: absolute;
+  inset-inline-start: 0.55em;
+  top: 0;
+  color: var(--accent);
+}
+
+.nw-editor-body p[data-kind="number"]::before {
+  content: counter(item) ".";
+  font-variant-numeric: tabular-nums;
+}
+
+.nw-editor-body p button {
+  width: 16px;
+  height: 16px;
+  top: calc(.8em - 8px);
+  border: 1.5px solid currentColor;
+  border-radius: 4px;
+  padding: 0;
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.nw-editor-body p button[aria-checked="true"] {
+  background: var(--accent);
+}
+
+.nw-editor-body p button[aria-checked="true"]::after {
+  content: "";
+  display: block;
+  width: 4px;
+  height: 8px;
+  margin: -2px auto 0;
+  border: solid var(--on-accent);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.nw-editor-body p[data-align="right"]:not([data-kind="plain"]) {
+  padding: 0 2.4em 0 0;
+}
+
+.nw-editor-body p[data-align="left"]:not([data-kind="plain"]) {
+  padding: 0 0 0 2.4em;
+}
+
+.nw-editor-body p[data-align="right"]::before,
+.nw-editor-body p[data-align="right"] button { left: auto; right: .55em; }
+.nw-editor-body p[data-align="left"]::before,
+.nw-editor-body p[data-align="left"] button { right: auto; left: .55em; }
+
+.nw-editor-body .ProseMirror > p[data-kind="plain"]:only-child:has(> br:only-child)::before {
+  content: "Write your note here.";
+  color: var(--text-muted);
+  position: absolute;
+  pointer-events: none;
 }
 
 .nw-editor-actions {
@@ -624,6 +934,12 @@
 
 .nw-editor-spacer {
   flex: 1 1 auto;
+}
+
+.nw-editor-toolbars {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 /* Icon cluster: undo, redo and copy share one bordered box. */
@@ -665,25 +981,29 @@
   outline-offset: -2px;
 }
 
-.nw-empty {
-  flex: 1 1 auto;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-height: 240px;
-  gap: 12px;
-  color: var(--text-muted);
-  text-align: center;
-  margin: 0;
+@media (max-width: 680px), (max-height: 480px) {
+  .nw-body { padding: 8px; }
+  .nw-header { padding: 8px 12px; }
+  .nw-header-actions { gap: 5px; }
+  .nw-list-pane, .nw-editor-pane { padding: 8px; }
+  .nw-add { top: 9px; right: calc((100% - var(--list-width)) / 2 + 9px); }
+  .has-tabs .nw-add { right: 9px; }
+  .nw-editor-actions { gap: 4px; }
+  .nw-editor-toolbars { gap: 6px; }
+  .nw-editor-actions > button, .nw-export > button { padding: 6px 8px; }
+  .nw-editor-actions button > svg { flex-shrink: 0; }
+  .nw-edit-fields, .nw-editor-pane { gap: 4px; }
 }
 
-.nw-empty p {
-  margin: 0;
+@media (max-height: 430px) {
+  .nw-editor-title { padding: 2px 0; font-size: 16px; }
+  .nw-editor-body { padding: 2px 0; min-height: 44px; }
+  .nw-editor-toolbars .nw-toolbar-btn { min-height: 28px; padding: 4px; }
 }
 
-.nw-empty-cta {
-  margin: 0;
+@media (max-width: 560px) {
+  .nw-editor-spacer { display: none; }
+  .nw-editor-toolbars { flex-basis: 100%; }
 }
 
 /* ---------- Settings and change passphrase ---------- */

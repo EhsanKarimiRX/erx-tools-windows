@@ -12,8 +12,8 @@ use super::crypto::{CreateSettings, create_export, open};
 use super::error::NotesError;
 use super::format::{FLAG_USER_PASSPHRASE, HEADER_LEN, Header, MAGIC, MAX_PAYLOAD_BYTES};
 use super::model::{
-    ID_LEN, MAX_NOTE_BODY_BYTES, MAX_NOTES, MAX_TITLE_BYTES, NOTE_FORMAT_TEXT, Note, NotesData,
-    new_note_id,
+    ID_LEN, LineKind, MAX_NOTE_BODY_BYTES, MAX_NOTES, MAX_TITLE_BYTES, NOTE_FORMAT_TEXT, Note,
+    NotesData, new_note_id,
 };
 use super::session::NoteView;
 use crate::tools::vault::passphrase::normalize_passphrase;
@@ -39,11 +39,35 @@ struct SingleNoteExportRef<'a> {
 /// One note as plain text: `txt` has the title on its own line, `md` a
 /// level-one heading.
 pub fn note_to_plain(note: &NoteView, format: &str) -> Result<String, NotesError> {
-    match format {
-        "txt" => Ok(format!("{}\n\n{}", note.title, note.body)),
-        "md" => Ok(format!("# {}\n\n{}", note.title, note.body)),
-        _ => Err(NotesError::DataInvalid),
+    let mut result = match format {
+        "txt" => format!("{}\n\n", note.title),
+        "md" => format!("# {}\n\n", note.title),
+        _ => return Err(NotesError::DataInvalid),
+    };
+    let mut styles = note.styles.iter().peekable();
+    let mut number = 0;
+    for (index, text) in note.body.split('\n').enumerate() {
+        if index > 0 {
+            result.push('\n');
+        }
+        let kind = styles
+            .next_if(|style| style.line == index)
+            .map_or(LineKind::Plain, |style| style.kind);
+        if kind != LineKind::Number {
+            number = 0;
+        }
+        match kind {
+            LineKind::Check => result.push_str("- [ ] "),
+            LineKind::Done => result.push_str("- [x] "),
+            LineKind::Number => {
+                number += 1;
+                result.push_str(&format!("{number}. "));
+            }
+            LineKind::Plain => {}
+        }
+        result.push_str(text);
     }
+    Ok(result)
 }
 
 /// The whole payload of a full backup, including settings.
@@ -78,6 +102,8 @@ pub fn import_payload(bytes: &[u8], target: &mut NotesData) -> Result<usize, Not
                 format: NOTE_FORMAT_TEXT.to_string(),
                 created: view.created,
                 modified: view.modified,
+                styles: std::mem::take(&mut view.styles),
+                pinned: false,
             };
             append_notes(target, vec![note])
         }
@@ -221,14 +247,14 @@ pub fn is_encrypted_container(bytes: &[u8]) -> bool {
 /// Reads a file of at most `limit` bytes. Bigger files are `FileTooLarge`;
 /// anything that is not a readable regular file is `Io`.
 pub fn read_file_limited(path: &Path, limit: u64) -> Result<Vec<u8>, NotesError> {
-    let meta = std::fs::metadata(path).map_err(|_| NotesError::Io)?;
+    let file = std::fs::File::open(path).map_err(|_| NotesError::Io)?;
+    let meta = file.metadata().map_err(|_| NotesError::Io)?;
     if !meta.is_file() {
         return Err(NotesError::Io);
     }
     if meta.len() > limit {
         return Err(NotesError::FileTooLarge);
     }
-    let file = std::fs::File::open(path).map_err(|_| NotesError::Io)?;
     let mut bytes = Vec::new();
     file.take(limit.saturating_add(1))
         .read_to_end(&mut bytes)
@@ -295,6 +321,8 @@ pub fn prepare_import(
             format: NOTE_FORMAT_TEXT.to_string(),
             created: now,
             modified: now,
+            styles: Vec::new(),
+            pinned: false,
         }],
         legacy: false,
     })
@@ -303,34 +331,76 @@ pub fn prepare_import(
 /// Appends notes to `target`, giving a colliding id a fresh value and
 /// keeping the original timestamps. Nothing is appended when any note is
 /// invalid or the target would become too full.
-pub(crate) fn append_notes(target: &mut NotesData, notes: Vec<Note>) -> Result<usize, NotesError> {
+pub(crate) fn append_notes(
+    target: &mut NotesData,
+    mut notes: Vec<Note>,
+) -> Result<usize, NotesError> {
     let room = MAX_NOTES.saturating_sub(target.notes.len());
     if notes.len() > room {
         return Err(NotesError::TooManyNotes);
     }
-    for note in &notes {
+    let mut ids: std::collections::HashSet<_> =
+        target.notes.iter().map(|note| note.id.clone()).collect();
+    for note in &mut notes {
         validate_note(note)?;
-    }
-
-    let count = notes.len();
-    for mut note in notes {
-        if target.find_index(&note.id).is_some() {
+        if !ids.insert(note.id.clone()) {
             let mut fresh = None;
             for _ in 0..10 {
                 let candidate = new_note_id()?;
-                if target.find_index(&candidate).is_none() {
+                if ids.insert(candidate.clone()) {
                     fresh = Some(candidate);
                     break;
                 }
             }
             note.id = fresh.ok_or(NotesError::Internal)?;
         }
-        target.notes.push(note);
+    }
+    let count = notes.len();
+    let original_len = target.notes.len();
+    let old_version = target.version;
+    if notes
+        .iter()
+        .any(|note| note.pinned || !note.styles.is_empty())
+    {
+        target.version = 2;
+    }
+    target.notes.append(&mut notes);
+    if let Err(error) = check_payload_size(target) {
+        target.notes.truncate(original_len);
+        target.version = old_version;
+        return Err(error);
     }
     Ok(count)
 }
 
+pub(super) fn check_payload_size(target: &NotesData) -> Result<(), NotesError> {
+    // Measure the exact saved representation, including escaping, without
+    // allocating a second plaintext copy of the notebook.
+    let mut size = PayloadSize(0);
+    if serde_json::to_writer(&mut size, &target).is_err() {
+        return Err(NotesError::NotesTooLarge);
+    }
+    Ok(())
+}
+
+struct PayloadSize(usize);
+
+impl Write for PayloadSize {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0 = self.0.saturating_add(bytes.len());
+        if self.0 > MAX_PAYLOAD_BYTES {
+            return Err(std::io::ErrorKind::FileTooLarge.into());
+        }
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 fn validate_note(note: &Note) -> Result<(), NotesError> {
+    super::model::validate_styles(&note.body, &note.styles)?;
     if !is_valid_id(&note.id) || note.format != NOTE_FORMAT_TEXT {
         return Err(NotesError::DataInvalid);
     }
@@ -358,22 +428,24 @@ fn is_valid_id(id: &str) -> bool {
 /// temporary file is removed on every failure.
 pub fn write_export_file(path: &Path, bytes: &[u8]) -> Result<(), NotesError> {
     let temp = export_temp_path(path)?;
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temp)
+        .map_err(|_| NotesError::Io)?;
     let written = (|| -> std::io::Result<()> {
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temp)?;
         file.write_all(bytes)?;
         file.flush()?;
         file.sync_all()?;
         Ok(())
     })();
+    drop(file);
     if written.is_err() {
         let _ = std::fs::remove_file(&temp);
         return Err(NotesError::Io);
     }
-    match std::fs::read(&temp) {
-        Ok(read_back) if read_back == bytes => {}
+    match read_file_limited(&temp, bytes.len() as u64).map(Zeroizing::new) {
+        Ok(read_back) if read_back.as_slice() == bytes => {}
         _ => {
             let _ = std::fs::remove_file(&temp);
             return Err(NotesError::Io);

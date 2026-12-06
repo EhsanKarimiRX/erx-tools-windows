@@ -80,13 +80,12 @@ pub fn resize_square(img: &RgbaImage, size: u32) -> RgbaImage {
     if img.width() == size && img.height() == size {
         return img.clone();
     }
-    // 1. premultiply alpha (adapted from the spec reference: image 0.25's
-    //    Rgba<u8> is a plain tuple struct without Index, so `.0[c]`).
+    // 1. premultiply the RGB channels, leaving alpha unchanged.
     let mut pre = img.clone();
     for p in pre.pixels_mut() {
         let a = u32::from(p.0[3]);
-        for c in 0..3 {
-            p.0[c] = ((u32::from(p.0[c]) * a + 127) / 255) as u8;
+        for channel in &mut p.0[..3] {
+            *channel = ((u32::from(*channel) * a + 127) / 255) as u8;
         }
     }
     // 2. resize
@@ -95,8 +94,8 @@ pub fn resize_square(img: &RgbaImage, size: u32) -> RgbaImage {
     //    is exactly the same result as the spec's explicit zero branch).
     for p in out.pixels_mut() {
         let a = u32::from(p.0[3]);
-        for c in 0..3 {
-            p.0[c] = ((u32::from(p.0[c]) * 255) + a / 2)
+        for channel in &mut p.0[..3] {
+            *channel = ((u32::from(*channel) * 255) + a / 2)
                 .checked_div(a)
                 .map_or(0, |value| value.min(255)) as u8;
         }

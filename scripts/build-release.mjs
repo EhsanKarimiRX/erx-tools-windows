@@ -2,8 +2,9 @@
 // Usage: npm run release:build            (real build, takes a long time)
 //        node scripts/build-release.mjs --dry-run   (prints what it would do)
 import { spawnSync } from "node:child_process";
-import { readFileSync, existsSync, mkdirSync, rmSync, copyFileSync, readdirSync, writeFileSync, statSync } from "node:fs";
+import { readFileSync, existsSync, mkdirSync, mkdtempSync, rmdirSync, rmSync, copyFileSync, readdirSync, writeFileSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -35,19 +36,58 @@ const targets = [
   { arch: "arm64", args: ["--target", "aarch64-pc-windows-msvc"], dir: nsisDir("aarch64-pc-windows-msvc") },
 ];
 
+const profile = process.env.USERPROFILE || homedir();
+const remap = [];
+for (const [source, replacement] of [[root, "/erx-tools"], [process.env.CARGO_HOME, "/cargo"], [profile, "/build-profile"]]) {
+  if (!source) continue;
+  for (const prefix of new Set([source, source.replaceAll("\\", "/")])) {
+    remap.push(`--remap-path-prefix=${prefix}=${replacement}`);
+  }
+}
+remap.push("-Clink-arg=/PDBALTPATH:erx-tools.pdb");
+
 const outDir = join(root, "release-artifacts", `v${version}`);
 if (!dryRun) mkdirSync(outDir, { recursive: true });
 const produced = [];
 
 for (const t of targets) {
   const outName = `ERX-Tools-${version}-${t.arch}-setup.exe`;
-  const args = ["run", "tauri", "build", "--", ...t.args];
-  console.log(`\n=== ${outName} ===\nnpm ${args.join(" ")}`);
+  console.log(`\n=== ${outName} ===\nTauri build with locked dependencies and remapped local paths`);
   if (dryRun) { produced.push(outName); continue; }
   // Remove stale installers first so the build's own file is the only one.
   if (existsSync(t.dir)) for (const f of readdirSync(t.dir)) if (f.endsWith("-setup.exe")) rmSync(join(t.dir, f));
-  const r = spawnSync("npm", args, { cwd: root, stdio: "inherit", shell: true });
+  const configDir = mkdtempSync(join(tmpdir(), "erx-release-"));
+  const configPath = join(configDir, "cargo.toml");
+  let r;
+  try {
+    const target = t.arch === "x64" ? "x86_64-pc-windows-msvc" : "aarch64-pc-windows-msvc";
+    writeFileSync(configPath, `[target.${target}]\nrustflags = ${JSON.stringify(remap)}\n`);
+    const cli = join(root, "node_modules", "@tauri-apps", "cli", "tauri.js");
+    const env = { ...process.env };
+    // Both variables replace Cargo's target rustflags entirely.
+    delete env.RUSTFLAGS;
+    delete env.CARGO_ENCODED_RUSTFLAGS;
+    r = spawnSync(process.execPath, [cli, "build", ...t.args, "--", "--locked", "--config", configPath],
+      { cwd: root, stdio: "inherit", env });
+  } finally {
+    rmSync(configPath, { force: true });
+    // The configuration directory is empty after removing its sole file.
+    rmdirSync(configDir);
+  }
   if (r.status !== 0) fail(`${outName}: tauri build exited with code ${r.status}`);
+  const binary = readFileSync(join(t.dir, "..", "..", "erx-tools.exe"));
+  const strings = [
+    binary.toString("latin1").toLowerCase(),
+    binary.toString("utf16le").toLowerCase(),
+    binary.subarray(1).toString("utf16le").toLowerCase(),
+  ];
+  for (const source of [root, profile, process.env.CARGO_HOME].filter(Boolean)) {
+    for (const prefix of [source, source.replaceAll("\\", "/")]) {
+      if (strings.some((value) => value.includes(prefix.toLowerCase()))) {
+        fail(`${outName}: the application executable contains a local build path`);
+      }
+    }
+  }
   const wanted = `_${version}_${t.arch}-setup.exe`;
   const found = existsSync(t.dir) ? readdirSync(t.dir).filter((f) => f.endsWith(wanted)) : [];
   if (found.length !== 1) fail(`${outName}: expected exactly one installer ending with ${wanted} in ${t.dir}, found ${found.length}`);

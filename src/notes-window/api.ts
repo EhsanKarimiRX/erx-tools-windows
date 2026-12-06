@@ -8,6 +8,7 @@ import type {
   ExportPassphraseMode,
   ImportResult,
   LockReport,
+  LineStyle,
   NoteListItem,
   NotesStatus,
   NoteView,
@@ -165,9 +166,23 @@ export async function updateNote(
   id: string,
   title: string,
   body: string,
+  styles: LineStyle[],
 ): Promise<void> {
   try {
-    return await invoke<void>("notes_update_note", { id, title, body });
+    return await invoke<void>("notes_update_note", { id, title, body, styles });
+  } catch (error) {
+    throw toApiError(error);
+  }
+}
+
+export async function setNotePin(
+  id: string,
+  pinned: boolean,
+  anchor: string | null,
+  after: boolean,
+): Promise<void> {
+  try {
+    return await invoke<void>("notes_set_pin", { id, pinned, anchor, after });
   } catch (error) {
     throw toApiError(error);
   }

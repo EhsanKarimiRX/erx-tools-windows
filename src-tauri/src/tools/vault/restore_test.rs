@@ -56,6 +56,33 @@ fn restore(first: &Path, fallback: &Path, overwrite: bool) -> PathBuf {
     .output_path
 }
 
+#[test]
+fn restoring_with_overwrite_preserves_a_colliding_input_part() {
+    let source_dir = TestDir::new();
+    let output_dir = TestDir::new();
+    let source = source_dir.path().join("document.002.erx");
+    let data = data_of(12_000);
+    fs::write(&source, &data).unwrap();
+    let base = output_dir.path().join("document.erx");
+    let encrypted = encrypt_file(
+        &source,
+        &base,
+        Some(4096),
+        &passphrase(),
+        &EncryptSettings::for_tests(false),
+        false,
+        &mut |_, _| true,
+    )
+    .unwrap();
+    let second = &encrypted.parts[1];
+    let before = fs::read(second).unwrap();
+    let fallback = default_restore_path(&encrypted.parts[0], output_dir.path()).unwrap();
+    let restored = restore(&encrypted.parts[0], &fallback, true);
+    assert_eq!(restored.file_name().unwrap(), "document.002 (1).erx");
+    assert_eq!(fs::read(restored).unwrap(), data);
+    assert_eq!(fs::read(second).unwrap(), before);
+}
+
 /// Builds a vault file whose stored name is exactly `stored` (even a
 /// hostile one) by calling the engine directly.
 fn encrypt_with_stored_name(dir: &TestDir, file_name: &str, stored: &str, data: &[u8]) -> PathBuf {
@@ -222,6 +249,12 @@ fn the_stored_name_comes_back_from_the_engine_and_is_not_visible() {
     )
     .unwrap();
     assert!(!file.windows(6).any(|window| window == b"202ERX"));
+    let words = passphrase();
+    assert!(
+        !file
+            .windows(words.len())
+            .any(|part| part == words.as_bytes())
+    );
     let mut restored = Vec::new();
     let summary = decrypt_stream(
         &mut Cursor::new(file),

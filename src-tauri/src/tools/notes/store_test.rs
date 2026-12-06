@@ -92,6 +92,34 @@ fn corrupt_body(path: &Path) {
 }
 
 #[test]
+fn notebook_and_rotated_backup_hide_synthetic_markers() {
+    let dir = TempDir::new();
+    let store = NotesStore::new(dir.path.clone());
+    let title = "private-title-disk-check";
+    let body = "private-body-disk-check";
+    let mut data = NotesData::new_empty();
+    data.add_note(title, body, 1).unwrap();
+    let keys = store.create_new(WORDS_A, &settings(), &data).unwrap();
+    store.save(&keys, &data, true).unwrap();
+    let files = snapshot(&dir.path);
+    assert_eq!(files.len(), 2);
+    for (_, bytes) in files {
+        for marker in [title, body, WORDS_A] {
+            assert!(
+                !bytes
+                    .windows(marker.len())
+                    .any(|part| part == marker.as_bytes())
+            );
+        }
+        let (_, payload) = crypto::open(&bytes, WORDS_A).unwrap();
+        assert!(same_data(
+            &NotesData::from_payload(&payload).unwrap(),
+            &data
+        ));
+    }
+}
+
+#[test]
 fn t1_create_new_then_load() {
     let guard = TempDir::new();
     let store = NotesStore::new(guard.path.clone());
@@ -299,12 +327,46 @@ fn t7_newer_versions_never_fall_back_to_the_backup() {
         let (file, _keys) = crypto::create(
             WORDS_A,
             &settings(),
-            br#"{"version":2,"settings":{},"notes":[]}"#,
+            br#"{"version":3,"settings":{},"notes":[]}"#,
         )
         .unwrap();
         fs::write(store.main_path(), file).unwrap();
         assert_eq!(store.load(WORDS_A).unwrap_err(), NotesError::DataTooNew);
     }
+}
+
+#[test]
+fn oversized_main_recovers_from_backup_without_reading_the_whole_file() {
+    let (_guard, store, _keys, previous, _current) = setup_two_saves();
+    let main = fs::File::options()
+        .write(true)
+        .open(store.main_path())
+        .unwrap();
+    main.set_len(super::format::MAX_FILE_BYTES as u64 + 1)
+        .unwrap();
+    let loaded = store.load(WORDS_A).unwrap();
+    assert_eq!(loaded.source, LoadSource::Backup);
+    assert!(same_data(&loaded.data, &previous));
+}
+
+#[test]
+fn an_old_passphrase_cannot_open_a_backup_from_before_rotation() {
+    let (_guard, store, _keys, previous, current) = setup_two_saves();
+    let old_backup = fs::read(store.backup_path()).unwrap();
+    store
+        .change_passphrase(WORDS_B, &settings(), &current)
+        .unwrap();
+    fs::write(store.backup_path(), old_backup).unwrap();
+    assert_eq!(
+        store.load(WORDS_A).unwrap_err(),
+        NotesError::WrongPassphraseOrHeader
+    );
+    assert!(same_data(&store.load(WORDS_B).unwrap().data, &current));
+    let recovered = crypto::open(&fs::read(store.backup_path()).unwrap(), WORDS_A).unwrap();
+    assert!(same_data(
+        &NotesData::from_payload(&recovered.1).unwrap(),
+        &previous
+    ));
 }
 
 #[test]
@@ -530,18 +592,21 @@ fn t13_change_passphrase_failures() {
         assert_eq!(real.load(WORDS_B).unwrap().source, LoadSource::Main);
     }
 
-    // (b) both the replacement and the removal fail: the old backup stays
+    // (b) if the old backup cannot be retired, the passphrase stays unchanged
     {
         let (_guard, real, _keys, _version_one, version_two) = setup_two_saves();
         let old_backup = fs::read(real.backup_path()).unwrap();
         let scripted = scripted_store(real.dir(), vec![2], true);
-        let (_keys_b, report) = scripted
-            .change_passphrase(WORDS_B, &settings(), &version_two)
-            .unwrap();
-        assert!(!report.old_backup_gone);
+        assert_eq!(
+            scripted
+                .change_passphrase(WORDS_B, &settings(), &version_two)
+                .unwrap_err(),
+            NotesError::Io
+        );
         let backup = fs::read(real.backup_path()).unwrap();
         assert_eq!(backup, old_backup);
         assert!(crypto::open(&backup, WORDS_A).is_ok());
+        assert_eq!(real.load(WORDS_A).unwrap().source, LoadSource::Main);
         assert_eq!(
             crypto::open(&backup, WORDS_B).err(),
             Some(NotesError::WrongPassphraseOrHeader)
@@ -552,7 +617,6 @@ fn t13_change_passphrase_failures() {
     {
         let (_guard, real, _keys, _version_one, version_two) = setup_two_saves();
         let main_before = fs::read(real.main_path()).unwrap();
-        let backup_before = fs::read(real.backup_path()).unwrap();
         let scripted = scripted_store(real.dir(), vec![1], false);
         assert_eq!(
             scripted
@@ -561,11 +625,8 @@ fn t13_change_passphrase_failures() {
             NotesError::Io
         );
         assert_eq!(fs::read(real.main_path()).unwrap(), main_before);
-        assert_eq!(fs::read(real.backup_path()).unwrap(), backup_before);
-        assert_eq!(
-            file_names(real.dir()),
-            vec![MAIN_FILE_NAME.to_string(), BACKUP_FILE_NAME.to_string()]
-        );
+        assert!(!real.backup_path().exists());
+        assert_eq!(file_names(real.dir()), vec![MAIN_FILE_NAME.to_string()]);
     }
 }
 
@@ -575,17 +636,21 @@ fn t14_stale_temporary_files_are_removed() {
     let old_temp = guard.path.join("secure-notes.erxnotes.aaaaaaaa.erxtmp");
     let fresh_temp = guard.path.join("secure-notes.erxnotes.bbbbbbbb.erxtmp");
     let other = guard.path.join("other.erxtmp");
+    let similar = guard.path.join("secure-notes.erxnotes.unrelated.erxtmp");
     fs::write(&old_temp, b"old").unwrap();
     fs::write(&fresh_temp, b"fresh").unwrap();
     fs::write(&other, b"other").unwrap();
+    fs::write(&similar, b"unrelated").unwrap();
     set_old(&old_temp);
     set_old(&other);
+    set_old(&similar);
 
     let store = NotesStore::new(guard.path.clone());
     assert_eq!(store.cleanup_stale_temp(), 1);
     assert!(!old_temp.exists());
     assert!(fresh_temp.exists());
     assert!(other.exists());
+    assert!(similar.exists());
 
     let data = data_with("cleanup save");
     let keys = store.create_new(WORDS_A, &settings(), &data).unwrap();

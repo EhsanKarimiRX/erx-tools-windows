@@ -244,7 +244,7 @@ fn s4_notes_crud_and_default_title() {
     let named_created = named.created;
     clock.advance(Duration::from_secs(10));
     session
-        .update_note(&named_id, "Renamed", "new body")
+        .update_note(&named_id, "Renamed", "new body", vec![])
         .unwrap();
     let updated = session.get_note(&named_id).unwrap();
     assert_eq!(updated.id, named_id);
@@ -264,7 +264,7 @@ fn s4_notes_crud_and_default_title() {
         NotesError::NoteNotFound
     );
     assert_eq!(
-        session.update_note(unknown, "t", "b").unwrap_err(),
+        session.update_note(unknown, "t", "b", vec![]).unwrap_err(),
         NotesError::NoteNotFound
     );
     assert_eq!(
@@ -290,12 +290,73 @@ fn s4_default_title_uses_created_time_and_utc_fallback() {
     let id = view.id.clone();
 
     clock.set_unix(1_700_003_600);
-    session.update_note(&id, "  ", "changed").unwrap();
+    session.update_note(&id, "  ", "changed", vec![]).unwrap();
     let after = session.get_note(&id).unwrap();
     assert_eq!(after.title, "2023-11-14 22:13");
     assert_eq!(after.created, 1_700_000_000);
     assert_eq!(after.modified, 1_700_003_600);
     assert_eq!(after.body, "changed");
+}
+
+#[test]
+fn line_styles_survive_lock_and_invalid_edits_are_atomic() {
+    use super::model::{Alignment, LineKind, LineStyle};
+    let (_guard, mut session, words) = create_unlocked(test_clock());
+    let id = session.create_note("list", "one\ntwo").unwrap().id.clone();
+    let styles = vec![LineStyle {
+        line: 1,
+        kind: LineKind::Done,
+        align: Alignment::Right,
+    }];
+    session
+        .update_note(&id, "list", "one\ntwo", styles.clone())
+        .unwrap();
+    assert!(
+        session
+            .update_note(&id, "invalid", "one", styles.clone())
+            .is_err()
+    );
+    session.lock();
+    session.unlock(&words).unwrap();
+    let note = session.get_note(&id).unwrap();
+    assert_eq!(note.title, "list");
+    assert_eq!(note.body, "one\ntwo");
+    assert_eq!(note.styles, styles);
+}
+
+#[test]
+fn pin_order_survives_edits_search_lock_and_restore() {
+    let (_guard, mut session, words) = create_unlocked(test_clock());
+    let first = session.create_note("first", "one").unwrap().id.clone();
+    let second = session.create_note("second", "two").unwrap().id.clone();
+    let third = session.create_note("third", "three").unwrap().id.clone();
+    session.set_pin(&first, true, None, false).unwrap();
+    session.set_pin(&second, true, None, false).unwrap();
+    assert_eq!(session.list("").unwrap()[0].id, second);
+    session.set_pin(&first, true, Some(&second), false).unwrap();
+    session
+        .update_note(&second, "second", "edited", vec![])
+        .unwrap();
+    assert!(session.list("second").unwrap()[0].pinned);
+    assert!(session.set_pin(&first, true, Some(&third), true).is_err());
+    session.lock();
+    session.unlock(&words).unwrap();
+    let rows = session.list("").unwrap();
+    assert_eq!(rows[0].id, first);
+    assert_eq!(rows[1].id, second);
+    assert!(!rows[2].pinned);
+    let backup = session.export_data().unwrap().to_payload().unwrap();
+    let mut restored = super::model::NotesData::new_empty();
+    super::export::import_payload(&backup, &mut restored).unwrap();
+    assert_eq!(restored.notes[0].id, first);
+    assert!(restored.notes[0].pinned && restored.notes[1].pinned);
+    restored.validate().unwrap();
+    session.set_pin(&first, true, Some(&second), true).unwrap();
+    assert_eq!(session.list("").unwrap()[0].id, second);
+    session.set_pin(&second, false, None, false).unwrap();
+    assert_eq!(session.list("").unwrap()[0].id, first);
+    session.delete_note(&first).unwrap();
+    assert!(session.list("").unwrap().iter().all(|row| !row.pinned));
 }
 
 #[test]
@@ -331,7 +392,7 @@ fn s5_list_preview_and_search() {
 
     clock.advance(Duration::from_secs(10));
     session
-        .update_note(&first, "first", "first body again")
+        .update_note(&first, "first", "first body again", vec![])
         .unwrap();
     assert_eq!(session.list("").unwrap()[0].id, first);
 
@@ -406,7 +467,9 @@ fn s6_autosave_timing() {
     session.create_note("timer", "body").unwrap();
     clock.advance(Duration::from_millis(1500));
     let timer_id = id_of(&mut session, "timer");
-    session.update_note(&timer_id, "timer", "edited").unwrap();
+    session
+        .update_note(&timer_id, "timer", "edited", vec![])
+        .unwrap();
     clock.advance(Duration::from_millis(700));
     assert!(!session.tick().autosaved);
     clock.advance(Duration::from_millis(1400));
@@ -738,7 +801,9 @@ fn s17_activity_refreshed() {
         (
             "update_note",
             Box::new(|session, id| {
-                session.update_note(id, "edited", "body three").unwrap();
+                session
+                    .update_note(id, "edited", "body three", vec![])
+                    .unwrap();
             }),
         ),
         (
@@ -860,7 +925,7 @@ fn s20_change_passphrase_resets_main_is_good() {
     corrupt_body(&backup);
 
     let id = session.list("").unwrap().first().unwrap().id.clone();
-    session.update_note(&id, "one", "edited").unwrap();
+    session.update_note(&id, "one", "edited", vec![]).unwrap();
     session.save_now().unwrap();
     assert_eq!(fs::read(&backup).unwrap(), snapshot);
 }

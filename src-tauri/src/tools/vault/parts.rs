@@ -446,6 +446,7 @@ pub struct SplitReader {
     current: Option<File>,
     index: u32,
     logical_total: u64,
+    staged_paths: Option<Vec<PathBuf>>,
 }
 
 impl SplitReader {
@@ -478,6 +479,32 @@ impl SplitReader {
             current: Some(file),
             index: 1,
             logical_total,
+            staged_paths: None,
+        })
+    }
+
+    /// Reads the exact temporary part set before any final name is published.
+    pub(super) fn open_staged(parts: &[PartPaths]) -> Result<Self, VaultError> {
+        let first = parts.first().ok_or(VaultError::Internal)?;
+        let mut file = File::open(&first.temp)?;
+        let (uuid, index) = read_part_header(&mut file).ok_or(VaultError::NotAVaultFile)?;
+        if index != 1 {
+            return Err(VaultError::NotFirstPart);
+        }
+        let mut logical_total = 0u64;
+        for part in parts {
+            let len = fs::metadata(&part.temp)?.len();
+            logical_total =
+                logical_total.saturating_add(len.saturating_sub(PART_HEADER_LEN as u64));
+        }
+        Ok(Self {
+            base: PathBuf::new(),
+            split: parts.len() > 1,
+            uuid,
+            current: Some(file),
+            index,
+            logical_total,
+            staged_paths: Some(parts.iter().map(|part| part.temp.clone()).collect()),
         })
     }
 
@@ -485,6 +512,18 @@ impl SplitReader {
     /// percentage while decrypting).
     pub fn logical_total(&self) -> u64 {
         self.logical_total
+    }
+
+    /// After a full read, protects every consumed split part during publish.
+    pub(super) fn is_consumed_part(&self, path: &Path) -> bool {
+        if !self.split {
+            return false;
+        }
+        let Ok(mut file) = File::open(path) else {
+            return false;
+        };
+        matches!(read_part_header(&mut file), Some((uuid, index))
+            if uuid == self.uuid && (1..=self.index).contains(&index))
     }
 
     fn later_part_exists(&self, after: u32) -> bool {
@@ -509,9 +548,19 @@ impl SplitReader {
         if next > MAX_PARTS {
             return Ok(false);
         }
-        let path = part_path(&self.base, true, next);
-        let mut file = match File::open(&path) {
+        let final_path;
+        let path = if let Some(paths) = &self.staged_paths {
+            let Some(path) = paths.get((next - 1) as usize) else {
+                return Ok(false);
+            };
+            path
+        } else {
+            final_path = part_path(&self.base, true, next);
+            &final_path
+        };
+        let mut file = match File::open(path) {
             Ok(file) => file,
+            Err(error) if self.staged_paths.is_some() => return Err(error),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 return self.end_or_missing(next);
             }
@@ -537,7 +586,7 @@ impl SplitReader {
     /// The next name is not usable. A later part of THIS set means the
     /// current number is really missing; otherwise the stream ended.
     fn end_or_missing(&self, next: u32) -> io::Result<bool> {
-        if self.later_part_exists(next) {
+        if self.staged_paths.is_some() || self.later_part_exists(next) {
             return Err(io_error(VaultError::MissingPart { index: next }));
         }
         Ok(false)

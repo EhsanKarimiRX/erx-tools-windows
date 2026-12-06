@@ -84,7 +84,7 @@ pub fn default_restore_path(first_part: &Path, out_dir: &Path) -> Option<PathBuf
     if !changed {
         name.push_str(".restored");
     }
-    Some(out_dir.join(name))
+    Some(out_dir.join(safe_file_name(&name).unwrap_or_else(|| "restored".to_owned())))
 }
 
 /// Every existing file that a new output with this base path would be in
@@ -95,7 +95,7 @@ pub fn default_restore_path(first_part: &Path, out_dir: &Path) -> Option<PathBuf
 /// blocked by an unrelated `name.erx`.
 pub fn find_conflicts(base: &Path, split: bool) -> Vec<PathBuf> {
     if !split {
-        return if base.exists() {
+        return if fs::symlink_metadata(base).is_ok() {
             vec![base.to_path_buf()]
         } else {
             Vec::new()
@@ -104,7 +104,7 @@ pub fn find_conflicts(base: &Path, split: bool) -> Vec<PathBuf> {
     let mut found = Vec::new();
     for index in 1..=MAX_PARTS {
         let path = part_path(base, true, index);
-        if path.exists() {
+        if fs::symlink_metadata(&path).is_ok() {
             found.push(path);
         }
     }
@@ -118,11 +118,57 @@ fn same_file(first: &Path, second: &Path) -> bool {
     }
 }
 
-pub(super) fn rename_with_retry(from: &Path, to: &Path) -> io::Result<()> {
+#[cfg(windows)]
+fn rename_without_replacement(from: &Path, to: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
+
+    // These paths have already been used with the filesystem or are assembled
+    // from validated names. Absolute paths retain support for long paths.
+    let wide_path = |path: &Path| -> io::Result<Vec<u16>> {
+        let absolute = fs::canonicalize(
+            path.parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or(Path::new(".")),
+        )?;
+        let name = path
+            .file_name()
+            .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
+        Ok(absolute
+            .join(name)
+            .as_os_str()
+            .encode_wide()
+            .chain([0])
+            .collect())
+    };
+    let from = wide_path(from)?;
+    let to = wide_path(to)?;
+    // SAFETY: both buffers are live NUL-terminated Windows paths.
+    if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 0) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn rename_without_replacement(from: &Path, to: &Path) -> io::Result<()> {
+    if fs::symlink_metadata(to).is_ok() {
+        return Err(io::Error::from(io::ErrorKind::AlreadyExists));
+    }
+    fs::rename(from, to)
+}
+
+pub(super) fn rename_with_retry(from: &Path, to: &Path, overwrite: bool) -> io::Result<()> {
     let mut attempt = 0;
     loop {
-        match fs::rename(from, to) {
+        let result = if overwrite {
+            fs::rename(from, to)
+        } else {
+            rename_without_replacement(from, to)
+        };
+        match result {
             Ok(()) => return Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Err(error),
             Err(error) => {
                 attempt += 1;
                 if attempt >= RENAME_ATTEMPTS {
@@ -134,53 +180,100 @@ pub(super) fn rename_with_retry(from: &Path, to: &Path) -> io::Result<()> {
     }
 }
 
-/// Moves the finished temporary parts to their final names. Temporary
-/// files are removed on every failure.
-pub(super) fn commit(
-    base: &Path,
-    parts: &[PartPaths],
-    split: bool,
-    overwrite: bool,
-) -> Result<(), VaultError> {
-    let cleanup = || {
-        for part in parts {
-            let _ = fs::remove_file(&part.temp);
-        }
-    };
-    // Re-checked here: the folder may have changed while encrypting.
-    let conflicts = find_conflicts(base, split);
-    if !conflicts.is_empty() {
-        if !overwrite {
-            cleanup();
-            return Err(VaultError::OutputExists);
-        }
-        for old in &conflicts {
-            if fs::remove_file(old).is_err() {
-                cleanup();
-                return Err(VaultError::Io);
-            }
-        }
-    }
-    let mut renamed: Vec<&Path> = Vec::new();
-    for part in parts {
-        if rename_with_retry(&part.temp, &part.final_path).is_err() {
-            for done in &renamed {
-                let _ = fs::remove_file(done);
-            }
-            cleanup();
-            return Err(VaultError::Io);
-        }
-        renamed.push(part.final_path.as_path());
-    }
-    Ok(())
+pub(super) struct StagedEncryption {
+    pub parts: Vec<PartPaths>,
+    input_bytes: u64,
 }
 
-/// Encrypts `source` into `base` (`name.erx`, or `name.001.erx`... when
-/// `part_limit` is set). The original file name is stored inside the
-/// encryption.
-///
-/// `progress(done, total)` counts source bytes; returning false cancels.
-/// The caller decides about compression through `settings`.
+impl StagedEncryption {
+    pub fn new(parts: Vec<PartPaths>, input_bytes: u64) -> Self {
+        Self { parts, input_bytes }
+    }
+
+    /// Publish the finished set, keeping the previous outputs until every
+    /// new part is in place. Roll back in reverse order on failure.
+    pub fn commit(
+        &self,
+        base: &Path,
+        split: bool,
+        overwrite: bool,
+    ) -> Result<EncryptFileSummary, VaultError> {
+        let mut output_bytes = 0u64;
+        for part in &self.parts {
+            output_bytes = output_bytes.saturating_add(fs::metadata(&part.temp)?.len());
+        }
+        let conflicts = find_conflicts(base, split);
+        if !overwrite && !conflicts.is_empty() {
+            return Err(VaultError::OutputExists);
+        }
+        for path in &conflicts {
+            if !fs::symlink_metadata(path)?.is_file() {
+                return Err(VaultError::OutputExists);
+            }
+        }
+        if !split {
+            let part = self.parts.first().ok_or(VaultError::Internal)?;
+            rename_with_retry(&part.temp, &part.final_path, overwrite).map_err(publish_error)?;
+        } else {
+            let token = random_token()?;
+            let mut previous = Vec::new();
+            let mut published = Vec::new();
+            let result = (|| -> io::Result<()> {
+                for path in &conflicts {
+                    let mut backup = path.as_os_str().to_owned();
+                    backup.push(format!(".{token}.erxrollback"));
+                    let backup = PathBuf::from(backup);
+                    rename_with_retry(path, &backup, false)?;
+                    previous.push((path, backup));
+                }
+                for part in self.parts.iter().rev() {
+                    rename_with_retry(&part.temp, &part.final_path, false)?;
+                    published.push(part);
+                }
+                Ok(())
+            })();
+            if let Err(error) = result {
+                for part in published.into_iter().rev() {
+                    let _ = rename_with_retry(&part.final_path, &part.temp, false);
+                }
+                for (path, backup) in previous.into_iter().rev() {
+                    let _ = rename_with_retry(&backup, path, false);
+                }
+                return Err(publish_error(error));
+            }
+            for (_, backup) in previous {
+                let _ = fs::remove_file(backup);
+            }
+        }
+        Ok(EncryptFileSummary {
+            parts: self
+                .parts
+                .iter()
+                .map(|part| part.final_path.clone())
+                .collect(),
+            input_bytes: self.input_bytes,
+            output_bytes,
+        })
+    }
+}
+
+impl Drop for StagedEncryption {
+    fn drop(&mut self) {
+        for part in &self.parts {
+            let _ = fs::remove_file(&part.temp);
+        }
+    }
+}
+
+pub(super) fn publish_error(error: io::Error) -> VaultError {
+    if error.kind() == io::ErrorKind::AlreadyExists {
+        VaultError::OutputExists
+    } else {
+        VaultError::Io
+    }
+}
+
+#[cfg(test)]
 pub fn encrypt_file(
     source: &Path,
     base: &Path,
@@ -190,6 +283,27 @@ pub fn encrypt_file(
     overwrite: bool,
     progress: &mut dyn FnMut(u64, u64) -> bool,
 ) -> Result<EncryptFileSummary, VaultError> {
+    stage_file(
+        source, base, part_limit, passphrase, settings, overwrite, progress,
+    )?
+    .commit(base, part_limit.is_some(), overwrite)
+}
+
+/// Encrypts `source` into `base` (`name.erx`, or `name.001.erx`... when
+/// `part_limit` is set). The original file name is stored inside the
+/// encryption.
+///
+/// `progress(done, total)` counts source bytes; returning false cancels.
+/// The caller decides about compression through `settings`.
+pub(super) fn stage_file(
+    source: &Path,
+    base: &Path,
+    part_limit: Option<u64>,
+    passphrase: &str,
+    settings: &EncryptSettings,
+    overwrite: bool,
+    progress: &mut dyn FnMut(u64, u64) -> bool,
+) -> Result<StagedEncryption, VaultError> {
     let mut input = File::open(source).map_err(|_| VaultError::CannotOpenFile)?;
     let metadata = input.metadata().map_err(|_| VaultError::CannotOpenFile)?;
     if !metadata.is_file() {
@@ -225,22 +339,7 @@ pub fn encrypt_file(
         &original_name,
         &mut |done: u64| progress(done, total),
     )?;
-    let parts = writer.finish()?;
-
-    let mut output_bytes = 0u64;
-    for part in &parts {
-        let size = fs::metadata(&part.temp)
-            .map(|metadata| metadata.len())
-            .unwrap_or(0);
-        output_bytes = output_bytes.saturating_add(size);
-    }
-    commit(base, &parts, part_limit.is_some(), overwrite)?;
-
-    Ok(EncryptFileSummary {
-        parts: parts.into_iter().map(|part| part.final_path).collect(),
-        input_bytes: total,
-        output_bytes,
-    })
+    Ok(StagedEncryption::new(writer.finish()?, total))
 }
 
 /// Deletes the temporary output file unless `keep` was set.
@@ -276,8 +375,9 @@ fn restored_path(
     fallback: &Path,
     stored_name: &str,
     first_part: &Path,
+    reader: &SplitReader,
     overwrite: bool,
-) -> Result<PathBuf, VaultError> {
+) -> Result<(PathBuf, bool), VaultError> {
     let dir = match fallback.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent,
         _ => Path::new("."),
@@ -286,11 +386,11 @@ fn restored_path(
         Some(name) => dir.join(name),
         None => fallback.to_path_buf(),
     };
-    if overwrite && !same_file(&wanted, first_part) {
-        return Ok(wanted);
+    if overwrite && !same_file(&wanted, first_part) && !reader.is_consumed_part(&wanted) {
+        return Ok((wanted, true));
     }
-    if !wanted.exists() {
-        return Ok(wanted);
+    if fs::symlink_metadata(&wanted).is_err() {
+        return Ok((wanted, false));
     }
     let base_name = wanted
         .file_name()
@@ -298,8 +398,8 @@ fn restored_path(
         .unwrap_or_default();
     for number in 1..1000u32 {
         let candidate = dir.join(numbered_name(&base_name, number));
-        if !candidate.exists() {
-            return Ok(candidate);
+        if fs::symlink_metadata(&candidate).is_err() {
+            return Ok((candidate, false));
         }
     }
     Err(VaultError::OutputExists)
@@ -352,18 +452,18 @@ fn decrypt_inner(
     file.sync_all().map_err(VaultError::from)?;
     drop(file);
 
-    let final_path = match target {
+    let (final_path, replace) = match target {
         Target::Exact(path) => {
-            if !overwrite && path.exists() {
-                return Err(VaultError::OutputExists);
+            if same_file(path, first_part) || reader.is_consumed_part(path) {
+                return Err(VaultError::OutputIsSource);
             }
-            path.to_path_buf()
+            (path.to_path_buf(), overwrite)
         }
         Target::Restore { fallback } => {
-            restored_path(fallback, &summary.meta.name, first_part, overwrite)?
+            restored_path(fallback, &summary.meta.name, first_part, &reader, overwrite)?
         }
     };
-    rename_with_retry(&guard.path, &final_path).map_err(|_| VaultError::Io)?;
+    rename_with_retry(&guard.path, &final_path, replace).map_err(publish_error)?;
     guard.keep = true;
     Ok(DecryptFileSummary {
         output_path: final_path,

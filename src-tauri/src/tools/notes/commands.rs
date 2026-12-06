@@ -560,12 +560,33 @@ pub fn notes_update_note(
     id: String,
     title: String,
     body: String,
+    styles: Option<Vec<super::model::LineStyle>>,
 ) -> Result<(), NotesCommandError> {
     check_window(&window)?;
     let title = Zeroizing::new(title);
     let body = Zeroizing::new(body);
     with_session(&state.shared, |session| {
-        session.update_note(&id, title.as_str(), body.as_str())
+        session.update_note(
+            &id,
+            title.as_str(),
+            body.as_str(),
+            styles.unwrap_or_default(),
+        )
+    })
+}
+
+#[tauri::command(async)]
+pub fn notes_set_pin(
+    window: tauri::Window,
+    state: State<'_, NotesState>,
+    id: String,
+    pinned: bool,
+    anchor: Option<String>,
+    after: bool,
+) -> Result<(), NotesCommandError> {
+    check_window(&window)?;
+    with_session(&state.shared, |session| {
+        session.set_pin(&id, pinned, anchor.as_deref(), after)
     })
 }
 
