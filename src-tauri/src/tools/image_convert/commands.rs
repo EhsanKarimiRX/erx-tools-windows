@@ -141,13 +141,77 @@ pub fn pick_output_folder(app: tauri::AppHandle) -> Option<String> {
 
 /// Shows the given output files selected in Windows Explorer.
 #[tauri::command]
-pub fn reveal_outputs(paths: Vec<String>) -> Result<(), ToolError> {
-    for path in &paths {
-        if tauri_plugin_opener::reveal_item_in_dir(path).is_err() {
-            return Err(ToolError::Internal(
-                "Windows refused to open the folder.".into(),
-            ));
+pub async fn reveal_outputs(paths: Vec<String>) -> Result<(), ToolError> {
+    tauri::async_runtime::spawn_blocking(move || select_outputs_in_explorer(&paths))
+        .await
+        .map_err(|_| ToolError::Internal("Could not start File Explorer.".into()))?
+}
+
+#[cfg(windows)]
+fn select_outputs_in_explorer(paths: &[String]) -> Result<(), ToolError> {
+    use windows::Win32::Foundation::RPC_E_CHANGED_MODE;
+    use windows::Win32::System::Com::{
+        COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize,
+    };
+    use windows::Win32::UI::Shell::{SHOpenFolderAndSelectItems, SHParseDisplayName};
+    use windows::core::HSTRING;
+
+    struct ComInitialization;
+
+    impl Drop for ComInitialization {
+        fn drop(&mut self) {
+            // SAFETY: balances this thread's successful CoInitializeEx.
+            unsafe { CoUninitialize() };
         }
+    }
+
+    let shell_error = |error: windows::core::Error| {
+        ToolError::Internal(format!(
+            "Windows could not show the output in File Explorer ({:#010X}).",
+            error.code().0 as u32
+        ))
+    };
+
+    // SAFETY: COM is initialized on the same thread that calls the Shell.
+    let initialized = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+    let _com = if initialized == RPC_E_CHANGED_MODE {
+        // A reused worker already belongs to a different COM apartment.
+        None
+    } else {
+        initialized.ok().map_err(shell_error)?;
+        Some(ComInitialization)
+    };
+
+    for path in paths {
+        let path = std::path::absolute(path)
+            .and_then(|path| std::fs::metadata(&path).map(|_| path))
+            .map_err(|error| {
+                if error.kind() == std::io::ErrorKind::NotFound {
+                    ToolError::Internal("The output no longer exists.".into())
+                } else {
+                    ToolError::Internal("Could not access the output path.".into())
+                }
+            })?;
+        let path = HSTRING::from(path.as_path());
+        let mut item = std::ptr::null_mut();
+        // SAFETY: parsing returns an owned absolute PIDL. The Shell uses it
+        // during the array-free, single-item call, then we release it.
+        let selected = unsafe {
+            SHParseDisplayName(&path, None, &mut item, 0, None).map_err(shell_error)?;
+            let result = SHOpenFolderAndSelectItems(item, None, 0);
+            CoTaskMemFree(Some(item.cast()));
+            result
+        };
+        selected.map_err(shell_error)?;
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn select_outputs_in_explorer(paths: &[String]) -> Result<(), ToolError> {
+    for path in paths {
+        tauri_plugin_opener::reveal_item_in_dir(path)
+            .map_err(|_| ToolError::Internal("Could not open the output folder.".into()))?;
     }
     Ok(())
 }
