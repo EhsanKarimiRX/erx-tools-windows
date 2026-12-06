@@ -69,6 +69,83 @@ fn check_window(window: &tauri::Window) -> Result<(), ToolError> {
     }
 }
 
+#[tauri::command]
+pub fn vault_set_capture_protection(window: tauri::Window, enabled: bool) -> Result<(), ToolError> {
+    check_window(&window)?;
+    let hwnd = window
+        .hwnd()
+        .map_err(|_| ToolError::Internal("Main window unavailable.".into()))?;
+    set_capture_protection(hwnd.0, enabled)
+}
+
+fn set_capture_protection(
+    hwnd: windows_sys::Win32::Foundation::HWND,
+    enabled: bool,
+) -> Result<(), ToolError> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetWindowDisplayAffinity, SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
+    };
+    let requested = if enabled {
+        WDA_EXCLUDEFROMCAPTURE
+    } else {
+        WDA_NONE
+    };
+    let mut actual = WDA_NONE;
+    // SAFETY: the caller supplies the top-level window handle. Windows validates
+    // the handle and writes only to the local affinity value during this call.
+    let verified = unsafe {
+        SetWindowDisplayAffinity(hwnd, requested) != 0
+            && GetWindowDisplayAffinity(hwnd, &mut actual) != 0
+            && actual == requested
+    };
+    if verified {
+        Ok(())
+    } else {
+        Err(ToolError::Internal(
+            "Could not verify screen capture protection.".into(),
+        ))
+    }
+}
+
+#[test]
+fn capture_protection_rejects_invalid_window() {
+    assert!(set_capture_protection(std::ptr::null_mut(), true).is_err());
+}
+
+#[test]
+fn capture_protection_round_trip() {
+    use std::ptr::null_mut;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DestroyWindow, WS_OVERLAPPEDWINDOW,
+    };
+    // SAFETY: create an invisible top-level window of a built-in class on
+    // this test thread, then destroy it here before checking the results.
+    let hwnd = unsafe {
+        CreateWindowExW(
+            0,
+            windows_sys::w!("STATIC"),
+            std::ptr::null(),
+            WS_OVERLAPPEDWINDOW,
+            0,
+            0,
+            100,
+            100,
+            null_mut(),
+            null_mut(),
+            null_mut(),
+            std::ptr::null(),
+        )
+    };
+    assert!(!hwnd.is_null());
+    let enabled = set_capture_protection(hwnd, true);
+    let disabled = set_capture_protection(hwnd, false);
+    unsafe {
+        DestroyWindow(hwnd);
+    }
+    assert!(enabled.is_ok());
+    assert!(disabled.is_ok());
+}
+
 fn passphrase_error(error: PassphraseError) -> ToolError {
     ToolError::Internal(error.to_string())
 }

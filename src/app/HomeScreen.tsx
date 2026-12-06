@@ -12,8 +12,14 @@ interface AppInfo {
 /** App home: header, the tile grid generated from the registry, and footer. */
 export default function HomeScreen({
   onOpenTool,
+  pending,
+  failure,
+  onRetry,
 }: {
   onOpenTool: (toolId: string) => void;
+  pending: boolean;
+  failure: "enter" | "exit" | null;
+  onRetry: () => void;
 }) {
   const [version, setVersion] = useState<string | null>(null);
   // Secure Notes opens in its own hardened window, so the tile asks Rust to
@@ -51,6 +57,14 @@ export default function HomeScreen({
       <header className="home-header">
         <h1>ERX Tools</h1>
         <p className="home-subtitle">Fast, private, offline tools</p>
+        {failure && (
+          <p role="alert">
+            {failure === "enter"
+              ? "Vault stayed closed because Windows could not confirm screen capture protection."
+              : "Screen capture protection may still be active."}{" "}
+            <button type="button" onClick={onRetry}>Restore normal capture</button>
+          </p>
+        )}
       </header>
 
       <main className="tiles" aria-label="Tools">
@@ -67,7 +81,7 @@ export default function HomeScreen({
                   ? tool.description
                   : `${tool.description} (coming soon)`
               }
-              disabled={!isReady || (tool.id === "notes" && openingNotes)}
+              disabled={pending || !isReady || (tool.id === "notes" && openingNotes)}
               onClick={() => {
                 if (tool.id === "notes") {
                   openNotesWindow();

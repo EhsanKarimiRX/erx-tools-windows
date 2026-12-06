@@ -152,6 +152,7 @@ pub fn run() {
             tools::update_check::commands::open_update_page,
             // Quantum Resistance Vault: passphrase session, dialogs,
             // planning, encrypt / decrypt with progress, cancel.
+            tools::vault::commands::vault_set_capture_protection,
             tools::vault::commands::vault_generate_passphrase,
             tools::vault::commands::vault_refresh_word,
             tools::vault::commands::vault_confirm_saved,
