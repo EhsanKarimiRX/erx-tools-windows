@@ -317,7 +317,6 @@ pub fn init(app: &AppHandle) {
                         let _ = handle.emit_to(NOTES_WINDOW_LABEL, EVENT_AUTOSAVE, payload);
                     }
                     if let Some(payload) = events.auto_locked {
-                        crate::tools::vault::commands::clear_transfer(&handle);
                         let _ = handle.emit_to(NOTES_WINDOW_LABEL, EVENT_AUTO_LOCKED, payload);
                     }
                 }
@@ -461,11 +460,7 @@ pub fn notes_lock(
     force: bool,
 ) -> Result<LockReport, NotesCommandError> {
     check_window(&window)?;
-    let report = lock_impl(&state.shared, force)?;
-    if report.was_unlocked {
-        crate::tools::vault::commands::clear_transfer(window.app_handle());
-    }
-    Ok(report)
+    lock_impl(&state.shared, force)
 }
 
 #[tauri::command(async)]

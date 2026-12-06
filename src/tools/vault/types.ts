@@ -60,12 +60,6 @@ export interface EncryptResult {
   inputBytes: number;
   outputBytes: number;
   verified: boolean;
-  transferId: string | null;
-}
-
-export interface DecryptTransfer {
-  id: string;
-  firstPart: string;
 }
 
 export interface DecryptPlan {

@@ -35,8 +35,6 @@ pub fn run() {
                 tools::notes::commands::init(&handle);
             }
             tools::notes::clipboard::init(&handle);
-            #[cfg(windows)]
-            tools::vault::commands::init(&handle);
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -61,9 +59,6 @@ pub fn run() {
                 let _ = window.app_handle().emit("awake://close-requested", ());
             }
             if let tauri::WindowEvent::Destroyed = event {
-                if window.label() == "main" {
-                    tools::vault::commands::clear_transfer(window.app_handle());
-                }
                 tools::notes::window::on_destroyed(window.app_handle(), window.label());
             }
         })
@@ -162,7 +157,6 @@ pub fn run() {
             tools::vault::commands::vault_confirm_saved,
             tools::vault::commands::vault_copy_passphrase,
             tools::vault::commands::vault_clear_passphrase,
-            tools::vault::commands::vault_discard_transfer,
             tools::vault::commands::vault_pick_source_file,
             tools::vault::commands::vault_pick_vault_file,
             tools::vault::commands::vault_pick_folder,
@@ -178,7 +172,6 @@ pub fn run() {
             // Secure Notes: save and lock on exit (the timer thread ends with
             // the process; this is the last chance to write the notes).
             if let tauri::RunEvent::Exit = event {
-                tools::vault::commands::clear_transfer(app_handle);
                 tools::notes::commands::on_exit(app_handle);
                 // First save and lock the notes, then remove the WebView2
                 // profile folder (order matters).

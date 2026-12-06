@@ -473,9 +473,9 @@ pub fn run_encrypt(
 
 /// Decrypts the file set starting at `job.first_part`. `words` is what
 /// the user typed. A cancel leaves no files.
-pub fn run_decrypt<'a>(
+pub fn run_decrypt(
     job: &DecryptJob,
-    words: impl Into<engine::DecryptWords<'a>>,
+    words: &str,
     cancel: &AtomicBool,
     emit: &mut dyn FnMut(VaultEvent),
 ) -> Result<DecryptOutcome, VaultError> {

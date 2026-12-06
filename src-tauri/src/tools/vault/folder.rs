@@ -264,10 +264,10 @@ pub fn peek_is_folder(first_part: &Path) -> Result<bool, VaultError> {
 
 /// Decrypts a file or a folder: same signature as
 /// `files::decrypt_file_restoring_name`.
-pub fn decrypt_path<'a>(
+pub fn decrypt_path(
     first_part: &Path,
     fallback_path: &Path,
-    typed_passphrase: impl Into<engine::DecryptWords<'a>>,
+    typed_passphrase: &str,
     overwrite: bool,
     progress: &mut dyn FnMut(u64, u64) -> bool,
 ) -> Result<DecryptFileSummary, VaultError> {
@@ -318,10 +318,10 @@ fn restored_folder_path(fallback: &Path, stored_name: &str) -> Result<PathBuf, V
 /// An existing folder is never replaced (`_overwrite` is ignored on
 /// purpose). Written under a temporary name; renamed after the integrity
 /// check. `progress(done, total)` counts encrypted bytes.
-pub fn decrypt_folder<'a>(
+pub fn decrypt_folder(
     first_part: &Path,
     fallback_path: &Path,
-    typed_passphrase: impl Into<engine::DecryptWords<'a>>,
+    typed_passphrase: &str,
     _overwrite: bool,
     progress: &mut dyn FnMut(u64, u64) -> bool,
 ) -> Result<DecryptFileSummary, VaultError> {

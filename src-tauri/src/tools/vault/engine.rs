@@ -448,21 +448,10 @@ fn read_block<R: Read>(input: &mut R, block: &mut Vec<u8>, size: usize) -> Resul
 /// consumed so far; returning false cancels with `Cancelled`. On any
 /// error the caller must delete the incomplete output. The summary carries
 /// the (untrusted) original file name.
-pub enum DecryptWords<'a> {
-    Typed(&'a str),
-    Normalized(Zeroizing<String>),
-}
-
-impl<'a, T: AsRef<str> + ?Sized> From<&'a T> for DecryptWords<'a> {
-    fn from(words: &'a T) -> Self {
-        Self::Typed(words.as_ref())
-    }
-}
-
-pub fn decrypt_stream<'a, R: Read, W: Write>(
+pub fn decrypt_stream<R: Read, W: Write>(
     input: &mut R,
     output: &mut W,
-    words: impl Into<DecryptWords<'a>>,
+    typed_passphrase: &str,
     progress: &mut dyn FnMut(u64) -> bool,
 ) -> Result<DecryptSummary, VaultError> {
     let mut head = Vec::with_capacity(HEADER_LEN);
@@ -472,13 +461,9 @@ pub fn decrypt_stream<'a, R: Read, W: Write>(
         .read_to_end(&mut head)?;
     let header = Header::parse(&head)?;
 
-    let normalized = match words.into() {
-        DecryptWords::Typed(words) => normalize_passphrase(words),
-        DecryptWords::Normalized(words) => words,
-    };
+    let normalized = normalize_passphrase(typed_passphrase);
     validate_typed_words(&normalized)?;
     let keys = derive_keys(&normalized, &header.salt, &header.file_uuid, &header.kdf)?;
-    drop(normalized);
     // SECURITY: wrong passphrase or changed header is detected HERE, before
     // any chunk is touched.
     verify_commitment(&keys.commitment, &header.body_bytes(), &header.tag)?;
