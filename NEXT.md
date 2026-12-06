@@ -8,9 +8,6 @@ The v0.5 line plan: from v0.5.4 to v0.5.9; after that v0.6.0.
 
 ## v0.5.4 — Tock (passwords and screen protection)
 
-### Phase 1: Unify Export/Import and a single words panel
-- **Pending Windows verification.** Finish changing the password of a disposable notebook, then confirm the new words unlock it and the previous words are rejected. Visually check the progress bar in export and import at the default and minimum Secure Notes window sizes.
-
 ### Phase 2: Passphrase transfer and Copy (Quantum Resistance Vault)
 - **Direct transfer.** Whenever an in-app destination exists, transfer words between ERX Tools views without writing them to the system clipboard.
 - **Copy for other apps.** Keep it.
