@@ -9,6 +9,8 @@
  * import, the unmount cleanup tells Rust to forget the file (best effort).
  */
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import DialogProgress from "./DialogProgress";
+import NotesDialog from "./NotesDialog";
 import { cancelImport, importWithPassphrase } from "./api";
 import { isCode, toApiError } from "./errors";
 
@@ -123,7 +125,7 @@ export default function ImportPrompt({
     onClose();
   }
 
-  function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+  function handleKeyDown(event: KeyboardEvent<HTMLDialogElement>) {
     if (event.key === "Escape" && !working) {
       event.preventDefault();
       onClose();
@@ -131,70 +133,56 @@ export default function ImportPrompt({
   }
 
   return (
-    <div className="nw-dialog-backdrop">
-      <div
-        className="nw-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="nw-import-dialog-title"
-        onKeyDown={handleKeyDown}
-      >
-        <h2 id="nw-import-dialog-title">This file needs its words</h2>
-        <p>
-          Type the words that protect this file. They are the words that were
-          shown when the file was exported.
-        </p>
-        <div className="nw-field">
-          <label htmlFor="nw-import-words">Words</label>
-          <textarea
-            id="nw-import-words"
-            ref={textareaRef}
-            className="nw-textarea"
-            rows={3}
-            value={words}
-            onChange={(event) => setWords(event.target.value)}
-            autoComplete="off"
-            autoCorrect="off"
-            autoCapitalize="off"
-            spellCheck={false}
-            dir="ltr"
-            disabled={working}
-          />
-        </div>
-        {working && (
-          <>
-            <p className="nw-status" role="status">
-              Checking the words...
-            </p>
-            <div className="nw-progress" aria-hidden="true">
-              <span />
-            </div>
-          </>
-        )}
-        {error !== null && (
-          <p className="nw-error" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="nw-actions">
-          <button
-            type="button"
-            className="nw-button-primary"
-            onClick={() => void handleImport()}
-            disabled={working || words.trim() === ""}
-          >
-            Import
-          </button>
-          <button
-            type="button"
-            className="nw-button-secondary"
-            onClick={handleCancel}
-            disabled={working}
-          >
-            Cancel
-          </button>
-        </div>
+    <NotesDialog titleId="nw-import-dialog-title" onKeyDown={handleKeyDown}>
+      <h2 id="nw-import-dialog-title">Import encrypted file</h2>
+      <p>
+        Enter the words chosen when this file was exported. If you chose
+        “Use current Secure Notes password,” enter the notebook words you used
+        at the time.
+      </p>
+      <div className="nw-field">
+        <label htmlFor="nw-import-words">Words for this file</label>
+        <textarea
+          id="nw-import-words"
+          ref={textareaRef}
+          className="nw-textarea"
+          rows={3}
+          value={words}
+          onChange={(event) => setWords(event.target.value)}
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
+          spellCheck={false}
+          dir="ltr"
+          disabled={working}
+        />
       </div>
-    </div>
+      {working && (
+        <DialogProgress>Checking the words for this file…</DialogProgress>
+      )}
+      {error !== null && (
+        <p className="nw-error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="nw-actions">
+        <button
+          type="button"
+          className="nw-button-primary"
+          onClick={() => void handleImport()}
+          disabled={working || words.trim() === ""}
+        >
+          Import
+        </button>
+        <button
+          type="button"
+          className="nw-button-secondary"
+          onClick={handleCancel}
+          disabled={working}
+        >
+          Cancel
+        </button>
+      </div>
+    </NotesDialog>
   );
 }

@@ -200,7 +200,7 @@ export default function NotesScreen({ onDirty, onSaved, ref, transitioning, visi
     };
   });
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || exportDialogId !== null) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (
         event.ctrlKey &&
@@ -214,7 +214,7 @@ export default function NotesScreen({ onDirty, onSaved, ref, transitioning, visi
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [visible]);
+  }, [visible, exportDialogId]);
 
   function clearExportTimer() {
     if (exportTimer.current !== null) {
@@ -739,8 +739,6 @@ export default function NotesScreen({ onDirty, onSaved, ref, transitioning, visi
           </p>
         )}
       </section>
-      {/* Known limit: there is no focus trap, so Tab can reach the editor
-          behind the dialog; checked in R7. */}
       {exportDialogId !== null && (
         <ExportDialog
           title="Export as encrypted file"

@@ -10,17 +10,17 @@
  * After any export call Rust has wiped the export words, so the "new" flow
  * restarts the words panel when the export fails. A locked notebook ends the
  * dialog instead.
- *
- * Known limit: there is no focus trap, so Tab can reach the page behind the
- * dialog. To be checked in the manual tests (R7).
  */
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import DialogProgress from "./DialogProgress";
+import NotesDialog from "./NotesDialog";
 import WordsPanel from "./WordsPanel";
 import { isCode, toApiError } from "./errors";
 import type { ExportPassphraseMode } from "./types";
 
 interface ExportDialogProps {
   title: string;
+  fullNotebook?: boolean;
   run: (
     mode: ExportPassphraseMode,
     currentWords?: string,
@@ -35,6 +35,7 @@ type Stage = "choose" | "current" | "new" | "busy";
 
 export default function ExportDialog({
   title,
+  fullNotebook = false,
   run,
   onDone,
   onCancel,
@@ -54,10 +55,10 @@ export default function ExportDialog({
   useEffect(() => {
     if (stage === "choose") {
       firstButtonRef.current?.focus();
-    } else if (stage === "current") {
+    } else if (stage === "current" && !working) {
       textareaRef.current?.focus();
     }
-  }, [stage]);
+  }, [stage, working]);
 
   function handleProblem(problem: unknown) {
     if (isCode(problem, "not_unlocked")) {
@@ -111,7 +112,7 @@ export default function ExportDialog({
     void runNew();
   }
 
-  function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+  function handleKeyDown(event: KeyboardEvent<HTMLDialogElement>) {
     // In the "new" stage WordsPanel handles its own Escape; acting here too
     // would call onCancel twice.
     if (
@@ -125,128 +126,119 @@ export default function ExportDialog({
   }
 
   return (
-    <div className="nw-dialog-backdrop">
-      <div
-        className="nw-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="nw-export-dialog-title"
-        onKeyDown={handleKeyDown}
-      >
-        <h2 id="nw-export-dialog-title">{title}</h2>
+    <NotesDialog titleId="nw-export-dialog-title" onKeyDown={handleKeyDown}>
+      <h2 id="nw-export-dialog-title">{title}</h2>
 
-        {stage === "choose" && (
-          <>
-            <p>Choose which words protect this file.</p>
-            <button
-              ref={firstButtonRef}
-              type="button"
-              className="nw-button-primary"
-              onClick={() => setStage("current")}
-            >
-              Use current Secure Notes password
-            </button>
-            <p className="nw-muted">
-              You type your notebook words now. The file is only as strong as
-              your notebook words. If you change your notebook words later,
-              this file still needs the old ones.
-            </p>
-            <button
-              type="button"
-              className="nw-button-primary"
-              onClick={() => setStage("new")}
-            >
-              Create new words for this file
-            </button>
-            <p className="nw-muted">
-              The file gets its own set of words. Nobody can recover the file
-              if you lose them.
-            </p>
-            <div className="nw-actions">
-              <button
-                type="button"
-                className="nw-button-secondary"
-                onClick={onCancel}
-              >
-                Cancel
-              </button>
-            </div>
-          </>
-        )}
-
-        {stage === "current" && (
-          <>
-            <div className="nw-field">
-              <label htmlFor="nw-export-current-words">
-                Your notebook words
-              </label>
-              <textarea
-                id="nw-export-current-words"
-                ref={textareaRef}
-                className="nw-textarea"
-                rows={3}
-                value={typed}
-                onChange={(event) => setTyped(event.target.value)}
-                spellCheck={false}
-                autoComplete="off"
-                autoCorrect="off"
-                autoCapitalize="off"
-                dir="ltr"
-                disabled={working}
-              />
-            </div>
-            {working && (
-              <p className="nw-muted">
-                Checking the words... then choose where to save. This takes a
-                few seconds.
-              </p>
-            )}
-            <div className="nw-actions">
-              <button
-                type="button"
-                className="nw-button-primary"
-                onClick={() => void handleExport()}
-                disabled={working || typed.trim() === ""}
-              >
-                Export
-              </button>
-              <button
-                type="button"
-                className="nw-button-secondary"
-                onClick={handleBack}
-                disabled={working}
-              >
-                Back
-              </button>
-              <button
-                type="button"
-                className="nw-button-secondary"
-                onClick={onCancel}
-                disabled={working}
-              >
-                Cancel
-              </button>
-            </div>
-          </>
-        )}
-
-        {stage === "new" && (
-          <WordsPanel key={panelKey} onReady={handleReady} onCancel={onCancel} />
-        )}
-
-        {stage === "busy" && (
+      {stage === "choose" && (
+        <>
+          <p>Choose which words protect this file.</p>
+          <button
+            ref={firstButtonRef}
+            type="button"
+            className="nw-button-primary"
+            onClick={() => setStage("current")}
+          >
+            Use current Secure Notes password
+          </button>
           <p className="nw-muted">
-            Exporting... choose where to save the file. This takes a few
-            seconds.
+            Enter your current notebook words. This file will keep using those
+            words if you change your Secure Notes password later.
           </p>
-        )}
+          <button
+            type="button"
+            className="nw-button-primary"
+            onClick={() => setStage("new")}
+          >
+            Create new words for this file
+          </button>
+          <p className="nw-muted">
+            The file gets its own set of words. Nobody can recover the file
+            if you lose them.
+          </p>
+          <div className="nw-actions">
+            <button
+              type="button"
+              className="nw-button-secondary"
+              onClick={onCancel}
+            >
+              Cancel
+            </button>
+          </div>
+        </>
+      )}
 
-        {error !== null && (
-          <p className="nw-error" role="alert">
-            {error}
-          </p>
-        )}
-      </div>
-    </div>
+      {stage === "current" && (
+        <>
+          <div className="nw-field">
+            <label htmlFor="nw-export-current-words">
+              Your notebook words
+            </label>
+            <textarea
+              id="nw-export-current-words"
+              ref={textareaRef}
+              className="nw-textarea"
+              rows={3}
+              value={typed}
+              onChange={(event) => setTyped(event.target.value)}
+              spellCheck={false}
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="off"
+              dir="ltr"
+              disabled={working}
+            />
+          </div>
+          {working && (
+            <DialogProgress>
+              {fullNotebook
+                ? "Checking your notebook words and preparing the full notebook export…"
+                : "Checking your notebook words and preparing the export…"}
+            </DialogProgress>
+          )}
+          <div className="nw-actions">
+            <button
+              type="button"
+              className="nw-button-primary"
+              onClick={() => void handleExport()}
+              disabled={working || typed.trim() === ""}
+            >
+              Export
+            </button>
+            <button
+              type="button"
+              className="nw-button-secondary"
+              onClick={handleBack}
+              disabled={working}
+            >
+              Back
+            </button>
+            <button
+              type="button"
+              className="nw-button-secondary"
+              onClick={onCancel}
+              disabled={working}
+            >
+              Cancel
+            </button>
+          </div>
+        </>
+      )}
+
+      {stage === "new" && (
+        <WordsPanel key={panelKey} onReady={handleReady} onCancel={onCancel} />
+      )}
+
+      {stage === "busy" && (
+        <DialogProgress>
+          {fullNotebook ? "Exporting the full notebook…" : "Exporting the note…"}
+        </DialogProgress>
+      )}
+
+      {error !== null && (
+        <p className="nw-error" role="alert">
+          {error}
+        </p>
+      )}
+    </NotesDialog>
   );
 }

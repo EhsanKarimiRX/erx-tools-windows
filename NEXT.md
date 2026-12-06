@@ -9,11 +9,7 @@ The v0.5 line plan: from v0.5.4 to v0.5.9; after that v0.6.0.
 ## v0.5.4 — Tock (passwords and screen protection)
 
 ### Phase 1: Unify Export/Import and a single words panel
-- **Export and import focus.** When the user presses Tab, keyboard focus stays inside the active dialog and does not move out (focus trap).
-- **Export wording.** Consistent language for "current Secure Notes password" and "notebook words" across all dialogs.
-- **Export progress.** A progress indicator during export validation and export-all when the wait is unclear, following the import pattern.
-- **One words panel.** Share the words UI and `CopyCountdown` across `CreateScreen`, `SettingsScreen`, and the export `WordsPanel`. After the refactor, manually test all three flows and ensure the user behavior has not changed.
-- Definition of done: all three places use one component and the tests are green.
+- **Pending Windows verification.** Finish changing the password of a disposable notebook, then confirm the new words unlock it and the previous words are rejected. Visually check the progress bar in export and import at the default and minimum Secure Notes window sizes.
 
 ### Phase 2: Passphrase transfer and Copy (Quantum Resistance Vault)
 - **Direct transfer.** Whenever an in-app destination exists, transfer words between ERX Tools views without writing them to the system clipboard.

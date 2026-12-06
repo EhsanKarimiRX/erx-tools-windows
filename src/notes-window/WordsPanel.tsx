@@ -14,7 +14,7 @@
  * left to clear.
  */
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { Copy, RefreshCw } from "lucide-react";
+import GeneratedWords from "./GeneratedWords";
 import {
   exportClearWords,
   exportConfirmWordsSaved,
@@ -25,7 +25,6 @@ import {
 } from "./api";
 import { isCode, toApiError } from "./errors";
 import {
-  CLIPBOARD_CLEAR_SECONDS,
   DEFAULT_WORDS,
   MAX_WORDS,
   MIN_WORDS,
@@ -43,34 +42,6 @@ const WORD_COUNTS: number[] = Array.from(
   { length: MAX_WORDS - MIN_WORDS + 1 },
   (_unused, index) => MIN_WORDS + index,
 );
-
-/** Seconds left until Rust clears the clipboard; counts down once a second.
- * Display only: Rust does the clearing. Remounted for every new copy. */
-function CopyCountdown() {
-  const [left, setLeft] = useState(CLIPBOARD_CLEAR_SECONDS);
-
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      setLeft((value) => Math.max(0, value - 1));
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, []);
-
-  if (left === 0) {
-    return <>The clipboard was cleared (unless you copied something else).</>;
-  }
-
-  return (
-    <>
-      <strong>Copied.</strong>{" "}
-      <span className="nw-blink">
-        The clipboard will be cleared in {left} seconds.
-      </span>{" "}
-      After that the words can no longer be pasted, so paste them somewhere safe
-      first (a note or a document) or write them down.
-    </>
-  );
-}
 
 /** Export words flow: choose a count, save the words, type them again.
  * After a correct retype the parent decides what happens next. */
@@ -92,6 +63,8 @@ export default function WordsPanel({ onReady, onCancel }: WordsPanelProps) {
   // Set right before onReady(), so a normal hand-off does not clear the words
   // Rust just confirmed. The parent exports next; Rust wipes them itself.
   const readyRef = useRef(false);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const wordCountRef = useRef<HTMLSelectElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   // Leaving without a hand-off: ask Rust to forget its words too. Best effort;
@@ -107,10 +80,14 @@ export default function WordsPanel({ onReady, onCancel }: WordsPanelProps) {
     };
   }, []);
 
-  // Move keyboard focus to the textarea when the retype phase begins.
+  // Move focus into each step when its controls replace the previous step.
   useEffect(() => {
     if (phase === "retype") {
       textareaRef.current?.focus();
+    } else if (phase === "choose") {
+      wordCountRef.current?.focus();
+    } else if (phase === "words") {
+      headingRef.current?.focus();
     }
   }, [phase]);
 
@@ -249,20 +226,21 @@ export default function WordsPanel({ onReady, onCancel }: WordsPanelProps) {
 
   return (
     <div className="nw-screen" onKeyDown={handleKeyDown}>
-      <h2>Words for this exported file</h2>
+      <h2 ref={headingRef} tabIndex={-1}>Words for this exported file</h2>
 
       {phase === "choose" && (
         <>
           <p>
             These words protect only this exported file. They are different
             from your notebook words. If you lose them, nobody can recover the
-            file, not even us. Changing your notebook words later does not
-            change this file.
+            file, not even us. This file keeps its own words if you change your
+            Secure Notes password later.
           </p>
           <div className="nw-field">
             <label htmlFor="nw-export-word-count">Number of words</label>
             <select
               id="nw-export-word-count"
+              ref={wordCountRef}
               className="nw-select"
               value={count}
               onChange={(event) => setCount(Number(event.target.value))}
@@ -297,104 +275,27 @@ export default function WordsPanel({ onReady, onCancel }: WordsPanelProps) {
       )}
 
       {phase === "words" && info !== null && (
-        <>
-          <ol className="nw-words">
-            {info.words.map((word, slot) => {
-              const left = info.replacementsLeft[slot] ?? 0;
-              return (
-                <li key={slot} className="nw-word">
-                  <span className="nw-word-number">{slot + 1}</span>
-                  <span className="nw-word-text">{word}</span>
-                  <button
-                    type="button"
-                    className="nw-word-replace"
-                    onClick={() => void handleRefresh(slot)}
-                    disabled={working || left === 0}
-                    title={
-                      left === 0
-                        ? "No replacements left for this word"
-                        : `Replace this word (${left} left)`
-                    }
-                    aria-label={`Replace word ${slot + 1}, ${left} replacements left`}
-                  >
-                    <RefreshCw size={14} aria-hidden="true" />
-                    <span>{left}</span>
-                  </button>
-                </li>
-              );
-            })}
-          </ol>
-
-          <p className="nw-strength">
-            About {info.entropyBits.toFixed(1)} bits of strength.
-          </p>
-          {info.weak && (
-            <p className="nw-warning">
-              This is a short set of words. More words are safer.
-            </p>
-          )}
-
-          <div className="nw-copy">
-            <div className="nw-actions">
-              <button
-                type="button"
-                className="nw-button-secondary"
-                onClick={() => void handleCopy()}
-                disabled={working}
-              >
-                <Copy size={14} aria-hidden="true" />
-                Copy words
-              </button>
-              <button
-                type="button"
-                className="nw-button-secondary"
-                onClick={handleStartOver}
-                disabled={working}
-              >
-                Start over
-              </button>
-              <button
-                type="button"
-                className="nw-button-secondary"
-                onClick={handleCancel}
-                disabled={working}
-              >
-                Cancel
-              </button>
-            </div>
-            <p className="nw-muted">
-              Other programs can read the clipboard while the words are on it.
-            </p>
-            {copyRound !== null && (
-              <div className="nw-copied" role="note">
-                <p>
-                  <CopyCountdown key={copyRound} />
-                </p>
-              </div>
-            )}
-          </div>
-
-          <label className="nw-check">
-            <input
-              type="checkbox"
-              checked={savedTick}
-              onChange={(event) => setSavedTick(event.target.checked)}
-              disabled={working}
-            />
-            I have saved these words
-          </label>
-
-          <div className="nw-actions">
+        <GeneratedWords
+          info={info}
+          working={working}
+          copyRound={copyRound}
+          savedTick={savedTick}
+          onRefresh={(slot) => void handleRefresh(slot)}
+          onCopy={() => void handleCopy()}
+          onStartOver={handleStartOver}
+          onSavedTickChange={setSavedTick}
+          copyActions={
             <button
               type="button"
-              className="nw-button-primary"
-              onClick={() => void handleConfirm()}
-              disabled={!savedTick || working}
+              className="nw-button-secondary"
+              onClick={handleCancel}
+              disabled={working}
             >
-              Continue
+              Cancel
             </button>
-          </div>
-        </>
+          }
+          onConfirm={() => void handleConfirm()}
+        />
       )}
 
       {phase === "retype" && (
