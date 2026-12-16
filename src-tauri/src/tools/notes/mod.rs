@@ -36,6 +36,8 @@ mod format_test;
 #[cfg(test)]
 mod hardening_test;
 #[cfg(test)]
+mod hello_test;
+#[cfg(test)]
 mod instance_test;
 #[cfg(test)]
 mod model_test;

@@ -264,12 +264,19 @@ impl NotesSession {
         if self.unlocked.is_some() {
             return Err(NotesError::AlreadyUnlocked);
         }
-        let file = self.store.hello_file(backup)?;
-        let data = NotesData::from_payload(&keys.open_body(&file)?)?;
-        self.install(keys, data, backup);
-        Ok(UnlockOutcome {
-            used_backup: backup,
-        })
+        // After a successful prompt, only reuse the verified key for a backup
+        // with the exact same authenticated header and wrapped shares.
+        let read = |fallback| {
+            let file = self.store.hello_file(fallback)?;
+            NotesData::from_payload(&keys.open_body(&file)?)
+        };
+        let (data, used_backup) = match read(backup) {
+            Ok(data) => (data, backup),
+            Err(NotesError::DamagedFile) if !backup => (read(true)?, true),
+            Err(error) => return Err(error),
+        };
+        self.install(keys, data, used_backup);
+        Ok(UnlockOutcome { used_backup })
     }
 
     pub fn disable_hello(

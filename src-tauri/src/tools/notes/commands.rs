@@ -15,7 +15,7 @@ use tauri_plugin_dialog::DialogExt;
 use zeroize::Zeroizing;
 
 use super::clock::RealClock;
-use super::crypto::{CreateSettings, NOTES_KDF_TARGET, tune_kdf};
+use super::crypto::{CreateSettings, NOTES_KDF_TARGET, NotesKeys, tune_kdf};
 use super::error::NotesError;
 use super::export::{
     ExportCrypto, ImportPrep, open_export_typed, prepare_import, read_file_limited,
@@ -68,7 +68,6 @@ pub async fn notes_hello(
     action: HelloAction,
     typed: Option<String>,
 ) -> Result<bool, NotesCommandError> {
-    use super::crypto::NotesKeys;
     use HelloAction::*;
     check_window(&window)?;
     let hwnd = window.hwnd().map_err(|_| NotesCommandError::internal())?.0 as isize;
@@ -104,56 +103,73 @@ pub async fn notes_hello(
             }
             return result;
         }
-        let mut first_error = None;
-        for backup in [false, true] {
-            let result = (|| -> Result<bool, NotesCommandError> {
-                let file = with_session(&shared, |session| {
-                    if session.generation() != generation {
-                        return Err(NotesError::VerifyFailed);
-                    }
-                    session.hello_file(backup)
-                })?;
-                let keys = NotesKeys::from_hello(&file, hwnd)?;
-                drop(file);
-                let settings = if action == Disable {
-                    Some(production_settings()?)
-                } else {
-                    None
-                };
-                let id = keys.hello_id().ok_or(NotesError::Internal)?;
-                let used_backup = with_session(&shared, |session| {
-                    if session.generation() != generation {
-                        return Err(NotesError::VerifyFailed);
-                    }
-                    if let Some(settings) = settings {
-                        session.disable_hello(&keys, &settings)?;
-                        Ok(false)
-                    } else {
-                        Ok(session.open_hello(keys, backup)?.used_backup)
-                    }
-                })?;
-                if action == Disable {
-                    super::hello::remove(&id, hwnd);
+        let (keys, backup) = read_hello(&shared, generation, |file| {
+            NotesKeys::from_hello(file, hwnd)
+        })?;
+        if action == Disable {
+            let settings = production_settings()?;
+            let id = keys.hello_id().ok_or(NotesError::Internal)?;
+            with_session(&shared, |session| {
+                if session.generation() != generation {
+                    return Err(NotesError::VerifyFailed);
                 }
-                Ok(used_backup)
-            })();
-            match result {
-                Ok(value) => return Ok(value),
-                Err(err)
-                    if matches!(
-                        err.code.as_str(),
-                        "damaged_file" | "no_notes_file" | "io" | "file_too_large"
-                    ) =>
-                {
-                    first_error.get_or_insert(err);
-                }
-                Err(err) => return Err(err),
-            }
+                session.disable_hello(&keys, &settings)
+            })?;
+            super::hello::remove(&id, hwnd);
+            return Ok(false);
         }
-        Err(first_error.unwrap_or_else(NotesCommandError::internal))
+        finish_hello_unlock(&shared, generation, keys, backup)
     })
     .await
     .map_err(|_| NotesCommandError::internal())?
+}
+
+// Only read/format failures may select the fallback file. Never retry a
+// cancelled prompt, a missing provider or a failed write against the backup.
+pub(super) fn read_hello(
+    shared: &NotesShared,
+    generation: u64,
+    mut recover: impl FnMut(&[u8]) -> Result<NotesKeys, NotesError>,
+) -> Result<(NotesKeys, bool), NotesCommandError> {
+    let read = |backup| {
+        let mut guard = lock_shared(shared);
+        let session = guard.as_mut().ok_or(NotesError::NotUnlocked)?;
+        if session.generation() != generation {
+            return Err(NotesError::VerifyFailed);
+        }
+        session.hello_file(backup)
+    };
+    let mut attempt = |backup| -> Result<_, NotesError> {
+        let file = read(backup)?;
+        let keys = recover(&file)?;
+        Ok((keys, backup))
+    };
+    match attempt(false) {
+        Err(
+            first @ (NotesError::DamagedFile
+            | NotesError::NoNotesFile
+            | NotesError::Io
+            | NotesError::FileTooLarge),
+        ) => match attempt(true) {
+            Err(NotesError::NoNotesFile) => Err(first.into()),
+            result => result.map_err(Into::into),
+        },
+        result => result.map_err(Into::into),
+    }
+}
+
+pub(super) fn finish_hello_unlock(
+    shared: &NotesShared,
+    generation: u64,
+    keys: NotesKeys,
+    backup: bool,
+) -> Result<bool, NotesCommandError> {
+    with_session(shared, |session| {
+        if session.generation() != generation {
+            return Err(NotesError::VerifyFailed);
+        }
+        Ok(session.open_hello(keys, backup)?.used_backup)
+    })
 }
 
 impl NotesCommandError {
