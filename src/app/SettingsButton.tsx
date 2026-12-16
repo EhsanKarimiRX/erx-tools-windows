@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Info, Settings, X } from "lucide-react";
+import { Info, RotateCcw, Settings, X } from "lucide-react";
 import logoUrl from "../assets/erx-logo.png";
+import Appearance from "./Appearance";
 
 /** Number of logo clicks inside the About dialog that triggers the Easter egg. */
 const EGG_CLICKS = 5;
@@ -11,7 +12,14 @@ interface EggMessage {
   text: string;
 }
 
-export default function SettingsButton({ version }: { version: string | null }) {
+interface SettingsProps {
+  version: string | null;
+  glow: boolean;
+  onGlowChange: (enabled: boolean) => void;
+  onReset: () => void;
+}
+
+export default function SettingsButton({ version, glow, onGlowChange, onReset }: SettingsProps) {
   const settings = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
   const [linkError, setLinkError] = useState<string | null>(null);
@@ -103,7 +111,21 @@ export default function SettingsButton({ version }: { version: string | null }) 
             <X size={18} aria-hidden="true" />
           </button>
           <h2 className="about-title">Settings</h2>
-          <button ref={buttonRef} type="button" className="button-secondary" onClick={() => setOpen(true)}>
+          <Appearance />
+          <div className="home-options">
+            <label className="glow-setting">
+              Tile border glow
+              <input type="checkbox" role="switch" checked={glow}
+                onChange={event => onGlowChange(event.target.checked)} />
+            </label>
+            <button type="button" className="button-secondary" onClick={() => {
+              settings.current?.close();
+              onReset();
+            }}>
+              <RotateCcw size={16} aria-hidden="true" /> Reset Tile Order
+            </button>
+          </div>
+          <button ref={buttonRef} type="button" className="button-secondary about-link" onClick={() => setOpen(true)}>
             <Info size={18} aria-hidden="true" /> About ERX Tools
           </button>
         </div>

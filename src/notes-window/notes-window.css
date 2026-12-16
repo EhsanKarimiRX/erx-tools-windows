@@ -367,6 +367,7 @@
 }
 
 .nw-blink {
+  color: var(--warning);
   font-weight: 700;
   animation: nw-blink 1.1s ease-in-out infinite;
 }
@@ -377,7 +378,7 @@
     opacity: 1;
   }
   50% {
-    opacity: 0.25;
+    opacity: 0.9;
   }
 }
 

@@ -1,5 +1,4 @@
-/* Color theme. The app follows the Windows light/dark setting automatically
-   via prefers-color-scheme; there is no manual theme switcher. */
+/* Both windows resolve System to the current Windows color scheme. */
 :root {
   color-scheme: light;
   --bg: #f3f3f3;
@@ -11,6 +10,7 @@
   --border-strong: #b5b5b5;
   --accent: #0067c0;
   --on-accent: #ffffff;
+  --warning: #924000;
   --error: #c42b1c;
   --focus-ring: #0067c0;
   /* Update badge circle colors (owner-set, identical in both themes; every
@@ -22,19 +22,18 @@
   --font-notes: "Vazirmatn", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --bg: #202020;
-    --surface: #2b2b2b;
-    --surface-hover: #333333;
-    --text: #f2f2f2;
-    --text-muted: #a6a6a6;
-    --border: #3f3f3f;
-    --border-strong: #5a5a5a;
-    --accent: #4cc2ff;
-    --on-accent: #052a42;
-    --error: #ff99a4;
-    --focus-ring: #4cc2ff;
-  }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #202020;
+  --surface: #2b2b2b;
+  --surface-hover: #333333;
+  --text: #f2f2f2;
+  --text-muted: #a6a6a6;
+  --border: #3f3f3f;
+  --border-strong: #5a5a5a;
+  --accent: #4cc2ff;
+  --on-accent: #052a42;
+  --warning: #ffbf64;
+  --error: #ff99a4;
+  --focus-ring: #4cc2ff;
 }

@@ -49,15 +49,24 @@ button {
 }
 
 .tiles {
+  --tile-gap: 14px;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-  gap: 14px;
+  gap: var(--tile-gap);
   padding: 20px 32px;
   align-content: start;
   overflow-y: auto; /* keeps 30+ tools scrollable in the future */
 }
 
+.tile-slot {
+  position: relative;
+  aspect-ratio: 1;
+  min-width: 0;
+}
+
 .tile {
+  width: 100%;
+  position: relative;
   user-select: none;
   aspect-ratio: 1 / 1; /* square tiles */
   display: flex;
@@ -77,13 +86,68 @@ button {
     transform 0.06s ease;
 }
 
-.tile.dragging {
-  opacity: 0.55;
+.tiles.glow:hover .tile::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1.5px;
+  pointer-events: none;
+  background: linear-gradient(90deg, #a078ff, #54efb5, #25dfff);
+  mask:
+    radial-gradient(170px circle at var(--mx, -200px) var(--my, -200px), white, transparent 70%),
+    linear-gradient(white 0 0) content-box,
+    linear-gradient(white 0 0);
+  mask-composite: intersect, exclude;
+}
+
+.tiles[data-dragging] {
   cursor: grabbing;
 }
 
-.tile.drop-target {
-  outline: 2px solid var(--focus-ring);
+/* Split the gutter between adjacent drop zones. */
+.tiles[data-dragging] .tile-slot::before {
+  content: "";
+  position: absolute;
+  inset: calc(var(--tile-gap) / -2);
+}
+
+.tiles[data-dragging] .tile {
+  pointer-events: none;
+  translate: var(--shift-x, 0px) var(--shift-y, 0px);
+}
+
+.tile-slot.drop-target::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 2px dashed var(--accent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  pointer-events: none;
+}
+
+.tiles[data-dragging] .tile.dragging {
+  position: fixed;
+  z-index: 100;
+  top: var(--lift-top);
+  left: var(--lift-left);
+  width: var(--lift-size);
+  translate: var(--move-x) var(--move-y);
+  transform: scale(1.055);
+  border-color: var(--accent);
+  box-shadow: 0 14px 32px rgb(0 0 0 / 28%), 0 3px 8px rgb(0 0 0 / 14%);
+  cursor: grabbing;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tiles[data-dragging] .tile:not(.dragging) {
+    transition: translate 180ms cubic-bezier(.22,.61,.36,1);
+  }
+
+  .tiles[data-dragging] .tile.dragging {
+    transition: transform 130ms ease-out, box-shadow 130ms ease-out;
+  }
 }
 
 .tile:hover:enabled {
@@ -440,6 +504,154 @@ select:focus-visible {
   border: 0;
 }
 
+.home-options {
+  display: grid;
+  justify-items: start;
+  gap: 16px;
+  padding-block: 16px;
+  border-block: 1px solid var(--border);
+}
+
+.glow-setting {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.glow-setting input {
+  appearance: none;
+  margin: 0;
+  padding: 3px;
+  width: 44px;
+  height: 24px;
+  border-radius: 20px;
+  background: var(--text-muted);
+  cursor: pointer;
+}
+
+.glow-setting input::before {
+  content: "";
+  display: block;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--surface);
+}
+
+.glow-setting input:checked {
+  background: var(--accent);
+}
+
+.glow-setting input:checked::before {
+  transform: translateX(20px);
+}
+
+.about-link {
+  align-self: center;
+}
+
+.appearance {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  font-size: 14px;
+}
+
+.appearance legend {
+  padding: 0;
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+
+.theme-options {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  padding: 4px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.theme-options::before {
+  content: "";
+  position: absolute;
+  inset: 4px auto 4px 4px;
+  width: calc((100% - 8px) / 3);
+  border-radius: 8px;
+  background: var(--accent);
+}
+
+.theme-options:has([value="light"]:checked)::before {
+  transform: translateX(100%);
+}
+
+.theme-options:has([value="dark"]:checked)::before {
+  transform: translateX(200%);
+}
+
+.theme-options label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  border-radius: 8px;
+  cursor: pointer;
+  color: var(--text-muted);
+  user-select: none;
+}
+
+.theme-options input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+
+.theme-options label:hover {
+  color: var(--text);
+}
+
+.theme-options label:has(:checked) {
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+.theme-options label:has(:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .glow-setting input {
+    transition: background-color 140ms;
+  }
+
+  .glow-setting input::before,
+  .theme-options::before {
+    transition: transform 160ms cubic-bezier(.22,.61,.36,1);
+  }
+
+  .theme-options label {
+    transition: color 100ms ease;
+  }
+
+  :is(.button-primary, .button-secondary, .settings-fab, .about-close, .update-badge-circle) {
+    transition: scale 100ms ease-out, background-color 120ms, border-color 120ms, filter 120ms, color 120ms;
+  }
+
+  :is(.button-primary, .button-secondary, .settings-fab, .about-close, .update-badge-circle):enabled:active {
+    scale: 0.96;
+  }
+}
+
 /* ---------- Settings and About ---------- */
 
 .settings-fab {
@@ -456,7 +668,6 @@ select:focus-visible {
   border-radius: 50%;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
   cursor: pointer;
-  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
 }
 
 .settings-fab:hover {

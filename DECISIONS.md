@@ -53,8 +53,8 @@ the bottom of their section.
   Enter, Space), `:focus-visible` outlines styled. "coming-soon" tiles are
   `disabled` (dimmed, unclickable).
 - **Theme:** CSS variables in `src/styles/theme.css`;
-  `prefers-color-scheme` follows the Windows setting automatically; no
-  switcher yet. System font stack (Segoe UI first); no remote fonts.
+  `prefers-color-scheme` follows Windows in System mode (default). Settings also offers
+  Light and Dark overrides. System font stack (Segoe UI first); no remote fonts.
 - **Tooltips:** tile `title` attribute carries the one-line description.
 
 ## Names and identity

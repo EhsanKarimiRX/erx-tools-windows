@@ -360,19 +360,12 @@
 /* ----- Clipboard notice (shown after "Copy words") ----- */
 
 .vt-copied {
-  --vt-warn: #b45309;
   flex: 1 1 100%;
   padding: 10px 14px;
   background: var(--bg);
-  border: 1px solid var(--vt-warn);
+  border: 1px solid var(--warning);
   border-radius: 10px;
   font-size: 13px;
-}
-
-@media (prefers-color-scheme: dark) {
-  .vt-copied {
-    --vt-warn: #ffb74d;
-  }
 }
 
 .vt-copied p {
@@ -380,7 +373,7 @@
 }
 
 .vt-blink {
-  color: var(--vt-warn);
+  color: var(--warning);
   font-weight: 700;
   animation: vt-blink 1.1s ease-in-out infinite;
 }
@@ -391,7 +384,7 @@
     opacity: 1;
   }
   50% {
-    opacity: 0.25;
+    opacity: 0.9;
   }
 }
 

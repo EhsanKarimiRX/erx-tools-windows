@@ -548,9 +548,7 @@
   margin-top: 8px;
 }
 
-@media (prefers-color-scheme: dark) {
-  .sm-tip-placeholder {
-    color: #4ade80;
-    background: color-mix(in srgb, #4ade80 14%, transparent);
-  }
+:root[data-theme="dark"] .sm-tip-placeholder {
+  color: #4ade80;
+  background: color-mix(in srgb, #4ade80 14%, transparent);
 }

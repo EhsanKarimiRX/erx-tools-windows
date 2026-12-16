@@ -1,3 +1,4 @@
+mod theme;
 mod tools;
 
 use tauri::{Emitter, Manager};
@@ -5,6 +6,7 @@ use tauri::{Emitter, Manager};
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .manage(theme::Appearance::default())
         // Native file dialogs for tools that pick files/folders. Used from
         // Rust commands only, so no webview permission is granted for it.
         .plugin(tauri_plugin_dialog::init())
@@ -63,6 +65,8 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            theme::set_appearance,
+            theme::get_appearance,
             // Central command registry: every command the frontend can call
             // is listed here exactly once. Adding a tool backend means adding
             // its module under `tools/` and one line here per command.
