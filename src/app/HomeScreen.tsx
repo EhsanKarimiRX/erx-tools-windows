@@ -1,8 +1,35 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { tools } from "../tools/registry";
 import UpdateBadge from "./UpdateBadge";
-import AboutButton from "./AboutButton";
+import SettingsButton from "./SettingsButton";
+
+const orderKey = "home.toolOrder";
+
+function loadTiles() {
+  const remaining = new Map(tools.map(tool => [tool.id, tool]));
+  const ordered: (typeof tools)[number][] = [];
+  try {
+    const ids: unknown = JSON.parse(localStorage.getItem(orderKey) ?? "[]");
+    if (Array.isArray(ids)) {
+      for (const id of ids) {
+        const tool = remaining.get(id);
+        if (tool) {
+          ordered.push(tool);
+          remaining.delete(id);
+        }
+      }
+    }
+  } catch {
+    // Use registry order when storage is unavailable or invalid.
+  }
+  return [...ordered, ...remaining.values()];
+}
+
+function tileAt(event: PointerEvent<HTMLButtonElement>) {
+  const element = document.elementFromPoint(event.clientX, event.clientY);
+  return element?.closest<HTMLButtonElement>(".tile")?.dataset.tool;
+}
 
 interface AppInfo {
   name: string;
@@ -22,6 +49,51 @@ export default function HomeScreen({
   onRetry: () => void;
 }) {
   const [version, setVersion] = useState<string | null>(null);
+  const [tiles, setTiles] = useState(loadTiles);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const [drag, setDrag] = useState<{ source: string; target?: string } | null>(null);
+  const start = useRef<{ x: number; y: number } | null>(null);
+  const suppressClick = useRef(false);
+
+  function beginDrag(event: PointerEvent<HTMLButtonElement>) {
+    if (!event.isPrimary || event.button !== 0) return;
+    suppressClick.current = false;
+    start.current = { x: event.clientX, y: event.clientY };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function moveDrag(event: PointerEvent<HTMLButtonElement>, source: string) {
+    if (!event.isPrimary || !start.current) return;
+    const distance = Math.hypot(event.clientX - start.current.x, event.clientY - start.current.y);
+    if (!suppressClick.current && distance < 6) return;
+    suppressClick.current = true;
+    setDrag({ source, target: tileAt(event) });
+  }
+
+  function endDrag() {
+    start.current = null;
+    setDrag(null);
+  }
+
+  function drop(event: PointerEvent<HTMLButtonElement>, source: string) {
+    if (!event.isPrimary || !start.current) return;
+    endDrag();
+    if (!suppressClick.current || pending) return;
+    const target = tileAt(event);
+    if (!target || target === source) return;
+    const next = [...tiles];
+    const from = next.findIndex(tool => tool.id === source);
+    const to = next.findIndex(tool => tool.id === target);
+    const [moved] = next.splice(from, 1);
+    next.splice(to, 0, moved);
+    setTiles(next);
+    try {
+      localStorage.setItem(orderKey, JSON.stringify(next.map(tool => tool.id)));
+      setSaveFailed(false);
+    } catch {
+      setSaveFailed(true);
+    }
+  }
   // Secure Notes opens in its own hardened window, so the tile asks Rust to
   // show it instead of navigating the main window to an intermediate page.
   const [openingNotes, setOpeningNotes] = useState(false);
@@ -57,6 +129,7 @@ export default function HomeScreen({
       <header className="home-header">
         <h1>ERX Tools</h1>
         <p className="home-subtitle">Fast, private, offline tools</p>
+        {saveFailed && <p role="alert">Could not save the tile order.</p>}
         {failure && (
           <p role="alert">
             {failure === "enter"
@@ -68,21 +141,28 @@ export default function HomeScreen({
       </header>
 
       <main className="tiles" aria-label="Tools">
-        {tools.map((tool) => {
+        {tiles.map((tool) => {
           const Icon = tool.icon;
           const isReady = tool.status === "ready";
           return (
             <button
               key={tool.id}
               type="button"
-              className="tile"
+              data-tool={tool.id}
+              className={drag?.source === tool.id ? "tile dragging" :
+                drag?.target === tool.id ? "tile drop-target" : "tile"}
+              onPointerDown={beginDrag}
+              onPointerMove={event => moveDrag(event, tool.id)}
+              onPointerUp={event => drop(event, tool.id)}
+              onLostPointerCapture={endDrag}
               title={
                 isReady
                   ? tool.description
                   : `${tool.description} (coming soon)`
               }
               disabled={pending || !isReady || (tool.id === "notes" && openingNotes)}
-              onClick={() => {
+              onClick={(event) => {
+                if (event.detail > 0 && suppressClick.current) return;
                 if (tool.id === "notes") {
                   openNotesWindow();
                 } else {
@@ -102,7 +182,7 @@ export default function HomeScreen({
         {version !== null && <UpdateBadge version={version} />}
       </footer>
 
-      <AboutButton version={version} />
+      <SettingsButton version={version} />
     </div>
   );
 }

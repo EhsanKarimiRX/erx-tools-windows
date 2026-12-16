@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Info, X } from "lucide-react";
+import { Info, Settings, X } from "lucide-react";
 import logoUrl from "../assets/erx-logo.png";
 
 /** Number of logo clicks inside the About dialog that triggers the Easter egg. */
@@ -11,8 +11,8 @@ interface EggMessage {
   text: string;
 }
 
-/** Round floating About button (bottom-right) plus the About dialog. */
-export default function AboutButton({ version }: { version: string | null }) {
+export default function SettingsButton({ version }: { version: string | null }) {
+  const settings = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
   const [linkError, setLinkError] = useState<string | null>(null);
   const [eggMessage, setEggMessage] = useState<EggMessage | null>(null);
@@ -34,15 +34,8 @@ export default function AboutButton({ version }: { version: string | null }) {
   useEffect(() => {
     if (!open) return;
     closeRef.current?.focus();
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") close();
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("keydown", onKeyDown);
-      buttonRef.current?.focus();
-    };
-  }, [open, close]);
+    return () => buttonRef.current?.focus();
+  }, [open]);
 
   const openGithub = useCallback(async () => {
     setLinkError(null);
@@ -80,24 +73,43 @@ export default function AboutButton({ version }: { version: string | null }) {
   return (
     <>
       <button
-        ref={buttonRef}
         type="button"
-        className="about-fab"
-        title="About ERX Tools"
-        aria-label="About ERX Tools"
-        onClick={() => setOpen(true)}
+        className="settings-fab"
+        title="Settings"
+        aria-label="Settings"
+        onClick={() => settings.current?.showModal()}
       >
-        <Info size={20} strokeWidth={2} aria-hidden="true" />
+        <Settings size={20} aria-hidden="true" />
       </button>
 
-      {open && (
-        <div
-          className="about-overlay"
-          onClick={(event) => {
-            if (event.target === event.currentTarget) close();
-          }}
-        >
-          <div className="about-dialog" role="dialog" aria-modal="true" aria-labelledby="about-title">
+      <dialog
+        ref={settings}
+        className="settings-modal"
+        aria-label={open ? "About ERX Tools" : "Settings"}
+        onClick={(event) => {
+          if (event.target !== event.currentTarget) return;
+          if (open) close();
+          else settings.current?.close();
+        }}
+        onCancel={(event) => {
+          if (open) {
+            event.preventDefault();
+            close();
+          }
+        }}
+      >
+        <div className="about-dialog" style={{ display: open ? "none" : undefined }}>
+          <button type="button" className="about-close" aria-label="Close" onClick={() => settings.current?.close()}>
+            <X size={18} aria-hidden="true" />
+          </button>
+          <h2 className="about-title">Settings</h2>
+          <button ref={buttonRef} type="button" className="button-secondary" onClick={() => setOpen(true)}>
+            <Info size={18} aria-hidden="true" /> About ERX Tools
+          </button>
+        </div>
+
+        {open && (
+          <div className="about-dialog">
             <button ref={closeRef} type="button" className="about-close" title="Close" aria-label="Close" onClick={close}>
               <X size={18} strokeWidth={2} aria-hidden="true" />
             </button>
@@ -151,8 +163,8 @@ export default function AboutButton({ version }: { version: string | null }) {
               )}
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </dialog>
     </>
   );
 }
