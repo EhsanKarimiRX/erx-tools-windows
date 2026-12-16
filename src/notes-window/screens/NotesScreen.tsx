@@ -602,7 +602,7 @@ export default function NotesScreen({ onDirty, onSaved, ref, transitioning, visi
               styles={styles}
               disabled={working || loadingNote}
               onChange={(text, formatting) => recordHistory(title, text, formatting)}
-              renderActions={(paragraphToolbar) => (
+              renderActions={(wordToolbar, paragraphToolbar) => (
                 <div className="nw-editor-actions">
                   <button
                     type="button"
@@ -613,60 +613,60 @@ export default function NotesScreen({ onDirty, onSaved, ref, transitioning, visi
                     <Save size={14} aria-hidden="true" />
                     {saveWorking ? "Saving..." : "Save now"}
                   </button>
-                  <span className="nw-editor-spacer" />
                   <div className="nw-editor-toolbars">
+                    {wordToolbar}
                     {paragraphToolbar}
-                    <div
-                      className="nw-toolbar-group"
-                      role="group"
-                      aria-label="Editing"
+                  </div>
+                  <div
+                    className="nw-toolbar-group"
+                    role="group"
+                    aria-label="Editing"
+                  >
+                    <button
+                      type="button"
+                      className="nw-toolbar-btn"
+                      onClick={handleUndo}
+                      disabled={historyIndex === 0 || working || loadingNote}
+                      title="Undo"
+                      aria-label="Undo"
                     >
+                      <Undo2 size={16} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      className="nw-toolbar-btn"
+                      onClick={handleRedo}
+                      disabled={
+                        historyIndex >= history.length - 1 ||
+                        working ||
+                        loadingNote
+                      }
+                      title="Redo"
+                      aria-label="Redo"
+                    >
+                      <Redo2 size={16} aria-hidden="true" />
+                    </button>
+                    <span className="nw-popup-anchor">
                       <button
                         type="button"
                         className="nw-toolbar-btn"
-                        onClick={handleUndo}
-                        disabled={historyIndex === 0 || working || loadingNote}
-                        title="Undo"
-                        aria-label="Undo"
+                        onClick={() => void handleCopy()}
+                        disabled={!canCopy || working || loadingNote}
+                        title="Copy note text"
+                        aria-label="Copy note text"
                       >
-                        <Undo2 size={16} aria-hidden="true" />
+                        <Copy size={16} aria-hidden="true" />
                       </button>
-                      <button
-                        type="button"
-                        className="nw-toolbar-btn"
-                        onClick={handleRedo}
-                        disabled={
-                          historyIndex >= history.length - 1 ||
-                          working ||
-                          loadingNote
-                        }
-                        title="Redo"
-                        aria-label="Redo"
-                      >
-                        <Redo2 size={16} aria-hidden="true" />
-                      </button>
-                      <span className="nw-popup-anchor">
-                        <button
-                          type="button"
-                          className="nw-toolbar-btn"
-                          onClick={() => void handleCopy()}
-                          disabled={!canCopy || working || loadingNote}
-                          title="Copy note text"
-                          aria-label="Copy note text"
+                      {copiedUntil !== null && (
+                        <span
+                          className="nw-popup"
+                          role="status"
+                          aria-live="polite"
                         >
-                          <Copy size={16} aria-hidden="true" />
-                        </button>
-                        {copiedUntil !== null && (
-                          <span
-                            className="nw-popup"
-                            role="status"
-                            aria-live="polite"
-                          >
-                            Copied.
-                          </span>
-                        )}
-                      </span>
-                    </div>
+                          Copied.
+                        </span>
+                      )}
+                    </span>
                   </div>
                   <div
                     className="nw-export"

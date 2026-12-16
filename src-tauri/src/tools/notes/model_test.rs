@@ -34,7 +34,7 @@ fn data_with_ids(count: usize) -> NotesData {
 
 #[test]
 fn d1_constants_and_defaults() {
-    assert_eq!(PAYLOAD_VERSION, 2);
+    assert_eq!(PAYLOAD_VERSION, 3);
     assert_eq!(NOTE_FORMAT_TEXT, "text");
     assert_eq!(MAX_NOTES, 10_000);
     assert_eq!(MAX_NOTE_BODY_BYTES, 4 * 1024 * 1024);
@@ -116,7 +116,7 @@ fn d4_from_payload_rejects_bad_input() {
     );
     assert_eq!(
         NotesData::from_payload(
-            b"{\"version\":3,\"settings\":{\"preview\":\"future-mode\"},\"notes\":[]}"
+            b"{\"version\":4,\"settings\":{\"preview\":\"future-mode\"},\"notes\":[]}"
         )
         .unwrap_err(),
         NotesError::DataTooNew
@@ -209,7 +209,7 @@ fn d5_validate_errors_and_boundaries() {
     assert_eq!(bad_time.validate().unwrap_err(), NotesError::DataInvalid);
 
     let mut bad_version = data.clone();
-    bad_version.version = 3;
+    bad_version.version = 4;
     assert_eq!(bad_version.validate().unwrap_err(), NotesError::DataInvalid);
 }
 

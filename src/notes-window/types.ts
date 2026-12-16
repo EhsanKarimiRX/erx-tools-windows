@@ -38,10 +38,27 @@ export interface NoteListItem {
   modified: number;
 }
 
+export const inks = ["red", "orange", "green", "blue", "violet", "pink"] as const;
+export type Ink = typeof inks[number] | `#${string}`;
+export const sizes = [12, 14, 16, 20, 24] as const;
+
+export interface TextRun {
+  from: number;
+  to: number;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  strike?: boolean;
+  size?: typeof sizes[number];
+  color?: Ink;
+  highlight?: Ink;
+}
+
 export interface LineStyle {
   line: number;
-  kind: "plain" | "check" | "done" | "number";
+  kind: "plain" | "check" | "done" | "number" | "bullet" | "heading";
   align: "auto" | "left" | "right";
+  runs?: TextRun[];
 }
 
 /** One note with its text. */

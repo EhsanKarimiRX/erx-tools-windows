@@ -105,7 +105,7 @@ The payload is UTF-8 JSON. With default settings and one note it looks exactly l
 
 | Field | Type | Rule |
 |---|---|---|
-| `version` | number | Payload version `1` or `2`. |
+| `version` | number | Payload version `1`, `2` or `3`. |
 | `settings.preview` | string | `"titles"` or `"first-line"`. |
 | `settings.autoLockMinutes` | number | Whole minutes, `1` to `240`; default `10`. |
 | `notes[].id` | string | Exactly 32 lower-case hex characters (`0-9`, `a-f`), unique within the file. |
@@ -115,11 +115,13 @@ The payload is UTF-8 JSON. With default settings and one note it looks exactly l
 | `notes[].created` | number | Unix seconds, not negative. |
 | `notes[].modified` | number | Unix seconds, not negative. |
 | `notes[].pinned` | boolean | Version 2 stores `true` for pinned notes. An omitted flag means unpinned. |
-| `notes[].styles` | array | Optional in version 2. Each entry describes one line with `line`, `kind` and `align`. |
+| `notes[].styles` | array | Optional since version 2. Each entry describes one line with `line`, `kind` and `align`. Version 3 adds optional `runs`. |
 
-The first pin, formatted edit or import containing either feature upgrades the encrypted payload to version 2. The outer container stays at version 1. Clearing all formatting and pins keeps the upgraded payload version. Opening an upgraded notebook or restoring its full backup requires ERX Tools 0.5.3 or later.
+Pins, checklists, numbered lists and alignment require payload version 2 (ERX Tools 0.5.3 or later). A heading, bullet or inline format raises the minimum to version 3 (ERX Tools 0.5.5 or later). Editing and importing raise the version only when needed. Clearing styles or pins retains the upgraded version. The outer container stays at version 1. The first normal save after upgrade preserves the previous encrypted file in the rotating backup described in section 6. The next save can replace that backup.
 
-The body contains plain text. Line numbers start at zero and count LF separators. Style entries must be strictly increasing and refer to existing lines. The permitted kinds are `plain`, `check`, `done` and `number`. Alignment is `auto`, `left` or `right`. Missing entries mean plain text with automatic alignment. Consecutive numbered lines form one list.
+The body contains plain text. Line numbers start at zero and count LF separators. Style entries must be strictly increasing and refer to existing lines. The permitted kinds are `plain`, `check`, `done` and `number`, plus `heading` and `bullet` in version 3. Alignment is `auto`, `left` or `right`. Missing entries mean plain text with automatic alignment. Consecutive numbered lines form one list.
+
+Each run covers a nonempty interval from `from` (inclusive) to `to` (exclusive) in UTF-16 code units relative to the line, excluding the line ending. Runs are ordered, cannot overlap and cannot split a surrogate pair. Optional properties are `bold`, `italic`, `underline`, `strike` (booleans), `size` (12, 14, 16, 20 or 24 pixels), and `color` and `highlight` (red, orange, green, blue, violet, pink or a custom six-digit hexadecimal RGB value such as `#285acb`).
 
 Pinned notes appear first in array order. New pins go to the top. Reordering leaves modification timestamps intact. Full backups preserve pin order and restored pins follow existing pins. Single-note exports carry only the note content and metadata described in section 12 and import unpinned.
 
@@ -231,7 +233,7 @@ The Argon2 settings are stored in the header, as for notebook files, so an expor
 - A backup of all notes: the same JSON as section 7, including the settings.
 - A single note uses `{"note": ...}` with `id`, `title`, `body`, `created`, `modified` and optional `styles`. Older readers that ignore styles recover only the text.
 
-Both encrypted shapes preserve line formatting. Plain text and Markdown exports render checklists with `- [ ]` and `- [x]` and use decimal list numbers. They omit alignment. Importing a plain file treats the markers as text.
+Both encrypted shapes preserve line and inline formatting. Plain text and Markdown exports render checklists with `- [ ]` and `- [x]`, bullets with `- ` and numbered lists with decimal numbers. They omit alignment, heading styles and inline formatting. Importing a plain file treats the markers as text.
 
 Reading tries the section 7 shape first. A payload from a newer version is refused with `DataTooNew`. Otherwise the single-note shape is read, and the note gets the format `text`.
 

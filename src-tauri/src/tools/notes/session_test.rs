@@ -307,6 +307,7 @@ fn line_styles_survive_lock_and_invalid_edits_are_atomic() {
         line: 1,
         kind: LineKind::Done,
         align: Alignment::Right,
+        runs: vec![],
     }];
     session
         .update_note(&id, "list", "one\ntwo", styles.clone())

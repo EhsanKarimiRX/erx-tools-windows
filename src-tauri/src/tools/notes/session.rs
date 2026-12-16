@@ -831,7 +831,7 @@ impl NotesSession {
 
         if pinned && !data.notes[from].pinned {
             let old_version = data.version;
-            data.version = 2;
+            data.version = data.version.max(2);
             data.notes[from].pinned = true;
             if let Err(error) = super::export::check_payload_size(data) {
                 data.notes[from].pinned = false;

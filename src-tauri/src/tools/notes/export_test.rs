@@ -678,6 +678,42 @@ fn r4_prepare_no_secret_in_debug() {
 }
 
 #[test]
+fn rich_text_round_trips_in_single_and_full_encrypted_exports() {
+    let mut view = note_view(VALID_ID, "Example", "سلام 🙂\nitem");
+    view.styles = serde_json::from_str(
+        r##"[
+        {"line":0,"kind":"heading","align":"right","runs":[
+            {"from":0,"to":4,"bold":true,"italic":true,"color":"violet","size":20},
+            {"from":5,"to":7,"underline":true,"strike":true,"highlight":"green"}]},
+        {"line":1,"kind":"bullet","align":"auto","runs":[
+            {"from":0,"to":4,"color":"#124Abc","highlight":"#44efdc"}]}
+    ]"##,
+    )
+    .unwrap();
+    let mut data = NotesData::new_empty();
+    import_payload(&export_payload_single(&view).unwrap(), &mut data).unwrap();
+    assert_eq!(data.version, 3);
+    for kind in [ExportKind::Single(&view), ExportKind::All(&data)] {
+        let bytes = export_bytes(kind, R1_WORDS, &CreateSettings::for_tests()).unwrap();
+        let ImportOutcome::Opened(notes) = open_export_typed(&bytes, R1_WORDS).unwrap() else {
+            panic!("expected a rich-text note");
+        };
+        assert_eq!(notes[0].styles, view.styles);
+        assert_eq!(notes[0].body, view.body);
+    }
+    view.styles[1].runs[0].color = Some("#12345z".into());
+    assert!(import_payload(&export_payload_single(&view).unwrap(), &mut data).is_err());
+    view.styles[1].runs[0].color = None;
+    for (from, to) in [(5, 6), (3, 7), (5, 8), (7, 7)] {
+        let run = &mut view.styles[0].runs[1];
+        run.from = from;
+        run.to = to;
+        assert!(import_payload(&export_payload_single(&view).unwrap(), &mut data).is_err());
+    }
+    assert_eq!(data.notes.len(), 1);
+}
+
+#[test]
 fn formatted_lines_survive_encrypted_exports_and_render_as_text() {
     use super::model::{Alignment, LineKind, LineStyle};
     let mut view = note_view(VALID_ID, "Example", "one\ntwo\nthree\nfour\nend");
@@ -690,6 +726,7 @@ fn formatted_lines_survive_encrypted_exports_and_render_as_text() {
     .into_iter()
     .enumerate()
     .map(|(line, kind)| LineStyle {
+        runs: vec![],
         line,
         kind,
         align: if line == 0 {

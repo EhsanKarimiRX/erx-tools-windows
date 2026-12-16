@@ -12,7 +12,7 @@ use super::error::NotesError;
 use super::format::MAX_PAYLOAD_BYTES;
 
 /// Highest supported payload version. Plain notebooks start at version 1.
-pub const PAYLOAD_VERSION: u32 = 2;
+pub const PAYLOAD_VERSION: u32 = 3;
 /// The only note format this version knows.
 pub const NOTE_FORMAT_TEXT: &str = "text";
 /// Largest number of notes in one file.
@@ -62,6 +62,8 @@ pub enum LineKind {
     Check,
     Done,
     Number,
+    Bullet,
+    Heading,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -78,14 +80,82 @@ pub struct LineStyle {
     pub line: usize,
     pub kind: LineKind,
     pub align: Alignment,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runs: Vec<TextRun>,
+}
+
+fn valid_ink(value: &str) -> bool {
+    matches!(
+        value,
+        "red" | "orange" | "green" | "blue" | "violet" | "pink"
+    ) || (value.len() == 7
+        && value.starts_with('#')
+        && value[1..].bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+/// Non-overlapping ranges in the editor's UTF-16 coordinates, local to a line.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TextRun {
+    pub from: usize,
+    pub to: usize,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bold: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub italic: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub underline: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub strike: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub highlight: Option<String>,
+}
+
+pub fn required_version(pinned: bool, styles: &[LineStyle]) -> u32 {
+    if styles.iter().any(|style| {
+        !style.runs.is_empty() || matches!(style.kind, LineKind::Heading | LineKind::Bullet)
+    }) {
+        3
+    } else if pinned || !styles.is_empty() {
+        2
+    } else {
+        1
+    }
 }
 
 pub fn validate_styles(body: &str, styles: &[LineStyle]) -> Result<(), NotesError> {
-    if let Some(last) = styles.last()
-        && (last.line >= body.split('\n').count()
-            || styles.windows(2).any(|pair| pair[0].line >= pair[1].line))
-    {
-        return Err(NotesError::DataInvalid);
+    let mut lines = body.split('\n').enumerate();
+    for style in styles {
+        let (_, text) = lines
+            .find(|(index, _)| *index == style.line)
+            .ok_or(NotesError::DataInvalid)?;
+        if style.runs.is_empty() {
+            continue;
+        }
+        let mut chars = text.trim_end_matches('\r').chars();
+        let mut offset = 0;
+        for run in &style.runs {
+            if run.from < offset
+                || run.color.as_deref().is_some_and(|ink| !valid_ink(ink))
+                || run.highlight.as_deref().is_some_and(|ink| !valid_ink(ink))
+                || run.from >= run.to
+                || !matches!(run.size, None | Some(12 | 14 | 16 | 20 | 24))
+            {
+                return Err(NotesError::DataInvalid);
+            }
+            for boundary in [run.from, run.to] {
+                while offset < boundary {
+                    offset += chars.next().ok_or(NotesError::DataInvalid)?.len_utf16();
+                }
+                if offset != boundary {
+                    return Err(NotesError::DataInvalid);
+                }
+            }
+        }
     }
     Ok(())
 }
@@ -192,7 +262,7 @@ impl NotesData {
             }
             validate_styles(&note.body, &note.styles)?;
             if note.format != NOTE_FORMAT_TEXT
-                || (self.version == 1 && (note.pinned || !note.styles.is_empty()))
+                || self.version < required_version(note.pinned, &note.styles)
             {
                 return Err(NotesError::DataInvalid);
             }
@@ -281,9 +351,9 @@ impl NotesData {
         }
         validate_styles(body, &styles)?;
         let old_version = self.version;
-        if !styles.is_empty() {
-            self.version = 2;
-        }
+        self.version = self
+            .version
+            .max(required_version(self.notes[index].pinned, &styles));
         let note = &mut self.notes[index];
         let mut replacement = Note::new(
             id.to_owned(),

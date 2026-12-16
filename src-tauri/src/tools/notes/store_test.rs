@@ -92,6 +92,35 @@ fn corrupt_body(path: &Path) {
 }
 
 #[test]
+fn rich_text_upgrade_keeps_the_previous_encrypted_notebook_recoverable() {
+    for version in [1, 2] {
+        let dir = TempDir::new();
+        let store = NotesStore::new(dir.path.clone());
+        let mut original = data_with(PERSIAN);
+        original.version = version;
+        original.notes[0].pinned = version == 2;
+        let keys = store.create_new(WORDS_A, &settings(), &original).unwrap();
+        let mut edited = original.clone();
+        let styles =
+            serde_json::from_str(r#"[{"line":0,"kind":"bullet","align":"auto"}]"#).unwrap();
+        edited
+            .update_note(
+                &original.notes[0].id,
+                "title",
+                PERSIAN,
+                1_700_000_001,
+                styles,
+            )
+            .unwrap();
+        assert_eq!(edited.version, 3);
+        store.save(&keys, &edited, true).unwrap();
+        assert_eq!(store.load(WORDS_A).unwrap().data, edited);
+        corrupt_body(&store.main_path());
+        assert_eq!(store.load(WORDS_A).unwrap().data, original);
+    }
+}
+
+#[test]
 fn notebook_and_rotated_backup_hide_synthetic_markers() {
     let dir = TempDir::new();
     let store = NotesStore::new(dir.path.clone());
@@ -327,7 +356,7 @@ fn t7_newer_versions_never_fall_back_to_the_backup() {
         let (file, _keys) = crypto::create(
             WORDS_A,
             &settings(),
-            br#"{"version":3,"settings":{},"notes":[]}"#,
+            br#"{"version":4,"settings":{},"notes":[]}"#,
         )
         .unwrap();
         fs::write(store.main_path(), file).unwrap();

@@ -63,7 +63,8 @@ pub fn note_to_plain(note: &NoteView, format: &str) -> Result<String, NotesError
                 number += 1;
                 result.push_str(&format!("{number}. "));
             }
-            LineKind::Plain => {}
+            LineKind::Bullet => result.push_str("- "),
+            LineKind::Plain | LineKind::Heading => {}
         }
         result.push_str(text);
     }
@@ -358,11 +359,10 @@ pub(crate) fn append_notes(
     let count = notes.len();
     let original_len = target.notes.len();
     let old_version = target.version;
-    if notes
-        .iter()
-        .any(|note| note.pinned || !note.styles.is_empty())
-    {
-        target.version = 2;
+    for note in &notes {
+        target.version = target
+            .version
+            .max(super::model::required_version(note.pinned, &note.styles));
     }
     target.notes.append(&mut notes);
     if let Err(error) = check_payload_size(target) {
