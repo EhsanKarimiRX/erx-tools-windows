@@ -281,17 +281,31 @@ The fixed SHA-256 hash test in `crypto_test.rs` only guards against accidental c
 
 ## 15. Planned Windows Hello unlock
 
-Both choices use the v1 container. New notebooks complete passphrase setup in either mode so the user can recover access on another device. Existing notebooks start in passphrase-only mode. Show Windows Hello first with an explanation when unavailable. Enable it only by explicit choice after verifying the current notebook passphrase.
+Show Windows Hello first. Explain when it is unavailable. Existing v1 notebooks retain passphrase access. New Hello notebooks skip passphrase creation. Before enrollment, explain that losing the device or its Hello key can make local notes permanently inaccessible. Recovery requires a separate portable copy and its passphrase, and covers only the content saved in that copy.
 
 ### Enrollment and unlock
 
 1. Have Windows collect the PIN in its own prompt. Require a fresh Windows Hello verification for each unlock, including when the Windows session is already open. Windows may also offer enrolled biometrics. Never collect the PIN in the webview or derive keys from it.
-2. In Rust, protect the existing 32-byte `NotesKeys.body_key` with a non-exportable, user-specific TPM key. Bind the protected record to the exact 192-byte header and a versioned ERX Notes purpose label using authenticated encryption. Keep the record in local per-user app storage outside the notebook and exports. Keep plaintext keys in zeroizing Rust buffers.
+2. Use a distinct versioned local container for Hello with a fresh random 32-byte body key, authenticated header and XChaCha20-Poly1305 body. Keep v1 parsing strict. In Rust, protect the body key with a non-exportable, user-specific TPM key. Bind the protected record to the exact immutable header and a versioned ERX Notes purpose label using authenticated encryption. Keep the record in local per-user app storage outside exports. Keep plaintext keys in zeroizing Rust buffers.
 3. Before enabling this path, demonstrate on hardware that using the key requires fresh verification, including consecutive attempts. A successful consent dialog followed by independently accessible key storage is insufficient. If the provider cannot enforce this requirement or prove TPM backing, offer passphrase access and explain why Hello is unavailable.
-4. Test an unwrap and authenticated body read before atomically publishing enrollment. On unlock, validate the v1 header, unwrap for that header, authenticate the body and validate the payload before opening a session. Discard results if the notebook or lock state changed during the prompt. Cancellation, invalid records and unavailable hardware return to the locked screen with passphrase entry available.
+4. Test an unwrap and authenticated body read before publishing enrollment. On unlock, validate the Hello header, unwrap for that header, authenticate the body and validate the payload before opening a session. Discard results if the notebook or lock state changed during the prompt. Cancellation or failure keeps the notebook locked. Offer retry and recovery from a portable file in a separate destination.
 
 ### Key lifetime
 
-Ordinary saves retain the header. A passphrase change rotates the header and body key. After a successful change or notebook replacement, retire the old enrollment and require explicit enrollment again. A stale record must fail against a different header even after an interrupted update. Serialize these operations with unlock and lock. On disable, revoke the TPM key before reporting success and remove the local record. Keep current-passphrase checks for sensitive operations.
+Serialize protection changes with saves, unlock and lock. Verify the current passphrase before switching to Hello. Require fresh Hello verification and a confirmed new notebook passphrase before switching back. Stage a fresh key, header and encrypted notebook, verify readback with the destination method, then atomically switch the active generation. Keep the source usable until commit. Retire obsolete keys and local fallback copies after commit and retry pending cleanup after interruption. Ordinary saves retain the header.
+
+### Portable exports and automatic backups
+
+Keep the section 12 export format. Derive available modes in Rust from the notebook protection and configured backup credential. Reject unavailable modes even when requested directly over IPC.
+
+| Notebook protection | Encrypted export choices |
+|---|---|
+| Passphrase only | Generate New Passphrase, Use Notebook Passphrase |
+| Hello without a backup passphrase | Generate New Passphrase |
+| Hello with a configured backup passphrase | Generate New Passphrase, Use Backup Passphrase |
+
+For v0.5.8, require the user to create, save and confirm a dedicated backup passphrase before enabling Hello auto-backup. Protect it in a separate authenticated local record under a purpose-specific key available only after Hello unlock. Keep the words out of logs, exports and UI state after setup. Use the existing export KDF with fresh salt and keys per file. Verify each snapshot before pruning. If the credential is unavailable, report the failed backup and retain previous copies.
+
+Turning automation off pauses snapshots. Keep the export choice until the credential is removed. Removal also disables automation. Rotation applies only to future files. Backup words unlock portable copies and confer no local Hello unlock rights.
 
 Phase 2 must verify the Windows provider and prompt behavior on a supported device. See [Windows Hello](https://learn.microsoft.com/en-us/windows/security/identity-protection/windows-hello) and [key attestation](https://learn.microsoft.com/en-us/windows/uwp/security/microsoft-passport).
