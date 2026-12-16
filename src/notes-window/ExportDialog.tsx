@@ -1,3 +1,4 @@
+import { useProtection } from "./protection";
 /** Export protection dialog: asks how to protect an .erxnote file, collects
  * what is needed, runs the export and reports back.
  *
@@ -40,6 +41,7 @@ export default function ExportDialog({
   onDone,
   onCancel,
 }: ExportDialogProps) {
+  const { hello } = useProtection();
   const [stage, setStage] = useState<Stage>("choose");
   // The typed notebook words: state only, cleared before the export call.
   const [typed, setTyped] = useState("");
@@ -131,6 +133,7 @@ export default function ExportDialog({
 
       {stage === "choose" && (
         <>
+          {!hello && <>
           <p>Choose which words protect this file.</p>
           <button
             ref={firstButtonRef}
@@ -144,12 +147,14 @@ export default function ExportDialog({
             Enter your current notebook words. This file will keep using those
             words if you change your Secure Notes password later.
           </p>
+          </>}
           <button
+            ref={hello ? firstButtonRef : undefined}
             type="button"
             className="nw-button-primary"
             onClick={() => setStage("new")}
           >
-            Create new words for this file
+            Generate New Passphrase
           </button>
           <p className="nw-muted">
             The file gets its own set of words. Nobody can recover the file

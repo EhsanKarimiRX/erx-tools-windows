@@ -50,6 +50,112 @@ pub struct NotesCommandError {
     pub message: String,
 }
 
+#[derive(serde::Deserialize, Clone, Copy, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum HelloAction {
+    Create,
+    Enable,
+    Unlock,
+    Disable,
+}
+
+// Never hold the session lock across a Windows prompt. Locking the window
+// invalidates the generation even if the prompt succeeds afterwards.
+#[tauri::command]
+pub async fn notes_hello(
+    window: tauri::Window,
+    state: State<'_, NotesState>,
+    action: HelloAction,
+    typed: Option<String>,
+) -> Result<bool, NotesCommandError> {
+    use super::crypto::NotesKeys;
+    use HelloAction::*;
+    check_window(&window)?;
+    let hwnd = window.hwnd().map_err(|_| NotesCommandError::internal())?.0 as isize;
+    let shared = Arc::clone(&state.shared);
+    let words = Zeroizing::new(typed.unwrap_or_default());
+    tauri::async_runtime::spawn_blocking(move || {
+        let generation = with_session(&shared, |session| {
+            let status = session.status();
+            match action {
+                Create if !status.has_file && !status.unlocked => (),
+                Enable if status.unlocked && !status.hello => {
+                    session.verify_current_words(&words)?;
+                }
+                Unlock if !status.unlocked && status.hello => (),
+                Disable if status.unlocked && status.hello => (),
+                _ => return Err(NotesError::VerifyFailed),
+            }
+            Ok(session.generation())
+        })?;
+        drop(words);
+        if matches!(action, Create | Enable) {
+            let keys = NotesKeys::enroll(hwnd)?;
+            let id = keys.hello_id().ok_or(NotesError::Internal)?;
+            let result = with_session(&shared, |session| {
+                if session.generation() != generation {
+                    return Err(NotesError::VerifyFailed);
+                }
+                session.enable_hello(keys, action == Create)?;
+                Ok(false)
+            });
+            if result.is_err() {
+                super::hello::remove(&id, hwnd);
+            }
+            return result;
+        }
+        let mut first_error = None;
+        for backup in [false, true] {
+            let result = (|| -> Result<bool, NotesCommandError> {
+                let file = with_session(&shared, |session| {
+                    if session.generation() != generation {
+                        return Err(NotesError::VerifyFailed);
+                    }
+                    session.hello_file(backup)
+                })?;
+                let keys = NotesKeys::from_hello(&file, hwnd)?;
+                drop(file);
+                let settings = if action == Disable {
+                    Some(production_settings()?)
+                } else {
+                    None
+                };
+                let id = keys.hello_id().ok_or(NotesError::Internal)?;
+                let used_backup = with_session(&shared, |session| {
+                    if session.generation() != generation {
+                        return Err(NotesError::VerifyFailed);
+                    }
+                    if let Some(settings) = settings {
+                        session.disable_hello(&keys, &settings)?;
+                        Ok(false)
+                    } else {
+                        Ok(session.open_hello(keys, backup)?.used_backup)
+                    }
+                })?;
+                if action == Disable {
+                    super::hello::remove(&id, hwnd);
+                }
+                Ok(used_backup)
+            })();
+            match result {
+                Ok(value) => return Ok(value),
+                Err(err)
+                    if matches!(
+                        err.code.as_str(),
+                        "damaged_file" | "no_notes_file" | "io" | "file_too_large"
+                    ) =>
+                {
+                    first_error.get_or_insert(err);
+                }
+                Err(err) => return Err(err),
+            }
+        }
+        Err(first_error.unwrap_or_else(NotesCommandError::internal))
+    })
+    .await
+    .map_err(|_| NotesCommandError::internal())?
+}
+
 impl NotesCommandError {
     /// Secure Notes is not available (no session could be built).
     pub fn unavailable() -> NotesCommandError {
@@ -86,6 +192,8 @@ impl From<NotesError> for NotesCommandError {
             NotesError::FileTooLarge => "file_too_large",
             NotesError::NotesTooLarge => "notes_too_large",
             NotesError::RandomUnavailable => "random_unavailable",
+            NotesError::HelloCancelled => "hello_cancelled",
+            NotesError::HelloUnavailable => "hello_unavailable",
             NotesError::Internal => "internal",
             NotesError::DataInvalid => "data_invalid",
             NotesError::DataTooNew => "data_too_new",

@@ -33,6 +33,7 @@ pub const PREVIEW_MAX_CHARS: usize = 120;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NotesStatus {
+    pub hello: bool,
     pub has_file: bool,
     pub unlocked: bool,
 }
@@ -166,6 +167,7 @@ struct PendingImport {
 
 /// The Secure Notes session. The manual `Debug` never shows the notes.
 pub struct NotesSession {
+    generation: u64,
     store: NotesStore,
     clock: Box<dyn Clock>,
     words: PassphraseSession,
@@ -189,6 +191,7 @@ impl fmt::Debug for NotesSession {
 impl NotesSession {
     pub fn new(store: NotesStore, clock: Box<dyn Clock>) -> NotesSession {
         NotesSession {
+            generation: 0,
             store,
             clock,
             words: PassphraseSession::new(NOTES_WORD_LIMITS),
@@ -202,9 +205,90 @@ impl NotesSession {
 
     pub fn status(&self) -> NotesStatus {
         NotesStatus {
+            hello: self.uses_hello(),
             has_file: self.store.exists(),
             unlocked: self.unlocked.is_some(),
         }
+    }
+
+    pub fn uses_hello(&self) -> bool {
+        self.unlocked
+            .as_ref()
+            .map_or_else(|| self.store.uses_hello(), |u| u.keys.hello_id().is_some())
+    }
+
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    pub fn hello_file(&self, backup: bool) -> Result<Vec<u8>, NotesError> {
+        self.store.hello_file(backup)
+    }
+
+    pub fn enable_hello(&mut self, keys: NotesKeys, create: bool) -> Result<(), NotesError> {
+        if keys.hello_id().is_none() {
+            return Err(NotesError::Internal);
+        }
+        if create {
+            if self.store.exists() || self.unlocked.is_some() {
+                return Err(NotesError::AlreadyExists);
+            }
+            let data = NotesData::new_empty();
+            self.store.publish_hello(&keys, &data)?;
+            self.install(keys, data, false);
+        } else {
+            let u = self.unlocked.as_mut().ok_or(NotesError::NotUnlocked)?;
+            if u.keys.hello_id().is_some() {
+                return Err(NotesError::AlreadyUnlocked);
+            }
+            if !u.main_is_good {
+                self.store.save(&u.keys, &u.data, false)?;
+                u.main_is_good = true;
+            }
+            self.store.publish_hello(&keys, &u.data)?;
+            u.keys = keys;
+            u.dirty = false;
+            u.save_failed = false;
+            self.generation += 1;
+        }
+        self.clear_words();
+        self.clear_export_words();
+        Ok(())
+    }
+
+    pub fn open_hello(
+        &mut self,
+        keys: NotesKeys,
+        backup: bool,
+    ) -> Result<UnlockOutcome, NotesError> {
+        if self.unlocked.is_some() {
+            return Err(NotesError::AlreadyUnlocked);
+        }
+        let file = self.store.hello_file(backup)?;
+        let data = NotesData::from_payload(&keys.open_body(&file)?)?;
+        self.install(keys, data, backup);
+        Ok(UnlockOutcome {
+            used_backup: backup,
+        })
+    }
+
+    pub fn disable_hello(
+        &mut self,
+        verified: &NotesKeys,
+        settings: &CreateSettings,
+    ) -> Result<SaveReport, NotesError> {
+        let u = self.unlocked.as_ref().ok_or(NotesError::NotUnlocked)?;
+        if verified.hello_id().is_none() || !verified.same_protection(&u.keys) {
+            return Err(NotesError::VerifyFailed);
+        }
+        if !self.retyped {
+            return Err(NotesError::WordsNotRetyped);
+        }
+        let words = self
+            .words
+            .normalized_for_kdf()
+            .map_err(|_| NotesError::WordsNotConfirmed)?;
+        self.rotate(&words, settings, !u.main_is_good)
     }
 
     pub fn generate_words(&mut self, count: usize) -> Result<WordsView, NotesError> {
@@ -375,6 +459,9 @@ impl NotesSession {
         if self.unlocked.is_none() {
             return Err(NotesError::NotUnlocked);
         }
+        if self.uses_hello() {
+            return Err(NotesError::HelloUnavailable);
+        }
         let current = normalize_passphrase(typed);
         validate_typed_words_with(current.as_str(), NOTES_WORD_LIMITS)
             .map_err(|error| NotesError::Words(error.to_string()))?;
@@ -435,20 +522,24 @@ impl NotesSession {
         }
         let data = NotesData::new_empty();
         let keys = self.store.create_new(&normalized, settings, &data)?;
+        self.install(keys, data, false);
+        self.clear_words();
+        Ok(())
+    }
+
+    fn install(&mut self, keys: NotesKeys, data: NotesData, backup: bool) {
+        self.generation += 1;
         let now = self.clock.now();
         self.unlocked = Some(Unlocked {
             keys,
             data,
-            main_is_good: true,
+            main_is_good: !backup,
             dirty: false,
             save_failed: false,
             last_activity: now,
             last_edit: None,
             last_failed_attempt: None,
         });
-        self.words.clear();
-        self.retyped = false;
-        Ok(())
     }
 
     pub fn unlock(&mut self, typed: &str) -> Result<UnlockOutcome, NotesError> {
@@ -463,21 +554,12 @@ impl NotesSession {
             .map_err(|error| NotesError::Words(error.to_string()))?;
         let loaded = self.store.load(normalized.as_str())?;
         let used_backup = loaded.source == LoadSource::Backup;
-        let now = self.clock.now();
-        self.unlocked = Some(Unlocked {
-            keys: loaded.keys,
-            data: loaded.data,
-            main_is_good: !used_backup,
-            dirty: false,
-            save_failed: false,
-            last_activity: now,
-            last_edit: None,
-            last_failed_attempt: None,
-        });
+        self.install(loaded.keys, loaded.data, used_backup);
         Ok(UnlockOutcome { used_backup })
     }
 
     pub fn lock(&mut self) -> LockReport {
+        self.generation += 1;
         self.pending_import = None;
         self.export_words.clear();
         self.export_retyped = false;
@@ -877,6 +959,9 @@ impl NotesSession {
             return Err(NotesError::WordsNotRetyped);
         }
 
+        if self.uses_hello() {
+            return Err(NotesError::HelloUnavailable);
+        }
         let current = normalize_passphrase(current_typed);
         validate_typed_words_with(current.as_str(), NOTES_WORD_LIMITS)
             .map_err(|error| NotesError::Words(error.to_string()))?;
@@ -884,6 +969,15 @@ impl NotesSession {
         let used_backup = loaded.source == LoadSource::Backup;
         drop(loaded);
 
+        self.rotate(&new_words, settings, used_backup)
+    }
+
+    fn rotate(
+        &mut self,
+        new_words: &str,
+        settings: &CreateSettings,
+        used_backup: bool,
+    ) -> Result<SaveReport, NotesError> {
         // Restore a usable main file before rotation retires the old backup.
         if used_backup {
             let unlocked = self.unlocked.as_mut().ok_or(NotesError::NotUnlocked)?;
@@ -894,9 +988,10 @@ impl NotesSession {
         let (keys, report) = {
             let unlocked = self.unlocked.as_ref().ok_or(NotesError::NotUnlocked)?;
             self.store
-                .change_passphrase(&new_words, settings, &unlocked.data)?
+                .change_passphrase(new_words, settings, &unlocked.data)?
         };
         let unlocked = self.unlocked.as_mut().ok_or(NotesError::NotUnlocked)?;
+        self.generation += 1;
         unlocked.keys = keys;
         unlocked.main_is_good = true;
         unlocked.dirty = false;

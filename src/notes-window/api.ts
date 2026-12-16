@@ -28,6 +28,13 @@ export async function notesStatus(): Promise<NotesStatus> {
   }
 }
 
+export function windowsHello(
+  action: "create" | "enable" | "unlock" | "disable",
+  typed?: string,
+): Promise<boolean> {
+  return invoke<boolean>("notes_hello", { action, typed });
+}
+
 export async function generateWords(count: number): Promise<WordsView> {
   try {
     return await invoke<WordsView>("notes_generate_words", { count });

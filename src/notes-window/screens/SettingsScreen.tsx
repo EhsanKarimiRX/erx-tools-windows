@@ -1,6 +1,8 @@
+import { useProtection } from "../protection";
 import { useEffect, useRef, useState } from "react";
 import GeneratedWords from "../GeneratedWords";
 import {
+  windowsHello,
   changePassphrase,
   clearWords,
   confirmWordsSaved,
@@ -45,6 +47,8 @@ const WORD_COUNTS: number[] = Array.from(
 /** Settings: preview mode and auto-lock time, plus an inline flow that replaces
  * the passphrase. The new words live only in this component's React state. */
 export default function SettingsScreen({ onBack }: SettingsScreenProps) {
+  const { hello, setHello } = useProtection();
+  const [enrolling, setEnrolling] = useState(false);
   const [preview, setPreview] = useState<PreviewMode>("titles");
   const [minutes, setMinutes] = useState("10");
   const [loading, setLoading] = useState(true);
@@ -313,8 +317,23 @@ export default function SettingsScreen({ onBack }: SettingsScreenProps) {
     }
   }
 
+  async function enableHello() {
+    setWorking(true);
+    setError(null);
+    try {
+      await windowsHello("enable", typedOld);
+      setHello(true);
+      setEnrolling(false);
+    } catch (problem) {
+      setError(toApiError(problem).message);
+    } finally {
+      setTypedOld("");
+      setWorking(false);
+    }
+  }
+
   async function handleChange() {
-    if (typedNew.trim() === "" || typedOld.trim() === "") return;
+    if (typedNew.trim() === "" || (!hello && typedOld.trim() === "")) return;
     setWorking(true);
     setChangeError(null);
     try {
@@ -325,14 +344,20 @@ export default function SettingsScreen({ onBack }: SettingsScreenProps) {
         );
         return;
       }
-      const result = await changePassphrase(typedOld);
+      if (hello) {
+        await windowsHello("disable");
+        setHello(false);
+        setOldBackupGone(true);
+      } else {
+        const result = await changePassphrase(typedOld);
+        setOldBackupGone(result.oldBackupGone);
+      }
       changed.current = true;
       setInfo(null);
       setTypedNew("");
       setTypedOld("");
       setSavedTick(false);
       setCopyRound(null);
-      setOldBackupGone(result.oldBackupGone);
       setPhase("done");
     } catch (problem) {
       setChangeError(toApiError(problem).message);
@@ -370,7 +395,7 @@ export default function SettingsScreen({ onBack }: SettingsScreenProps) {
                 type="button"
                 className="nw-button-secondary"
                 onClick={onBack}
-                disabled={saving || backupWorking}
+                disabled={saving || backupWorking || working}
               >
                 Back
               </button>
@@ -432,11 +457,29 @@ export default function SettingsScreen({ onBack }: SettingsScreenProps) {
                 setPhase("choose");
                 setChanging(true);
               }}
-              disabled={loading || saving || backupWorking}
+              disabled={loading || saving || backupWorking || enrolling}
             >
-              Change passphrase
+              {hello ? "Switch to passphrase only" : "Change passphrase"}
             </button>
+            {!hello && !enrolling && (
+              <button className="nw-button-secondary" disabled={loading || saving || backupWorking}
+                onClick={() => setEnrolling(true)}>Switch to Windows Hello</button>
+            )}
           </div>
+          {enrolling && (
+            <section className="nw-method">
+              <h3>Use Windows Hello on this device</h3>
+              <p>Your current passphrase will stop opening this notebook. If you lose access to Hello, recovery requires a separate encrypted export and its words.</p>
+              <label htmlFor="nw-enable-hello">Current notebook passphrase</label>
+              <input id="nw-enable-hello" className="nw-textarea" type="password" autoComplete="off"
+                disabled={working} value={typedOld} onChange={event => setTypedOld(event.target.value)} />
+              <div className="nw-settings-actions">
+                <button className="nw-button-primary" onClick={enableHello} disabled={working || !typedOld.trim()}>Verify and switch</button>
+                <button className="nw-button-secondary" disabled={working}
+                  onClick={() => { setTypedOld(""); setEnrolling(false); }}>Cancel</button>
+              </div>
+            </section>
+          )}
 
           <section className="nw-backup" aria-labelledby="nw-backup-title">
             <h3 id="nw-backup-title" className="nw-pane-title">
@@ -490,13 +533,12 @@ export default function SettingsScreen({ onBack }: SettingsScreenProps) {
 
       {changing && (
         <div className="nw-change">
-          <h2>Change passphrase</h2>
+          <h2>{hello ? "Switch to passphrase only" : "Change passphrase"}</h2>
 
           {phase === "choose" && (
             <>
               <p>
-                Changing the passphrase creates a new set of words. Your notes
-                stay the same; only the words that open them change.
+                Choose a new set of words to protect your notes.
               </p>
               <div className="nw-field">
                 <label htmlFor="nw-change-count">Number of words</label>
@@ -563,8 +605,7 @@ export default function SettingsScreen({ onBack }: SettingsScreenProps) {
           {phase === "verify" && (
             <>
               <p>
-                Type the new words again, and your previous words below, to
-                confirm the change.
+                {hello ? "Type the new words again, then verify with Windows Hello." : "Type the new and previous words to confirm the change."}
               </p>
               <div className="nw-field">
                 <label htmlFor="nw-new-words">Your new words</label>
@@ -583,7 +624,7 @@ export default function SettingsScreen({ onBack }: SettingsScreenProps) {
                   disabled={working}
                 />
               </div>
-              <div className="nw-field">
+              {!hello && <div className="nw-field">
                 <label htmlFor="nw-previous-words">Your previous words</label>
                 <textarea
                   id="nw-previous-words"
@@ -599,7 +640,7 @@ export default function SettingsScreen({ onBack }: SettingsScreenProps) {
                   aria-label="Your previous words"
                   disabled={working}
                 />
-              </div>
+              </div>}
               <div className="nw-settings-actions">
                 <button
                   type="button"
@@ -608,12 +649,12 @@ export default function SettingsScreen({ onBack }: SettingsScreenProps) {
                   disabled={
                     working ||
                     typedNew.trim() === "" ||
-                    typedOld.trim() === ""
+                    (!hello && typedOld.trim() === "")
                   }
                 >
                   {working
-                    ? "Changing... this takes about a second"
-                    : "Change passphrase"}
+                    ? "Updating protection…"
+                    : hello ? "Verify and switch" : "Change passphrase"}
                 </button>
                 <button
                   type="button"

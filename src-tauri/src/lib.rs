@@ -130,6 +130,7 @@ pub fn run() {
             tools::notes::commands::notes_set_pin,
             tools::notes::commands::notes_delete_note,
             tools::notes::commands::notes_finish_create,
+            tools::notes::commands::notes_hello,
             tools::notes::commands::notes_unlock,
             tools::notes::commands::notes_change_passphrase,
             tools::notes::commands::notes_export_generate_words,

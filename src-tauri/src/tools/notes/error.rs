@@ -3,6 +3,10 @@
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum NotesError {
+    #[error("Windows Hello could not verify access. Check your PIN and TPM, then try again.")]
+    HelloUnavailable,
+    #[error("Windows Hello verification was cancelled.")]
+    HelloCancelled,
     #[error("This file is not an ERX Secure Notes file.")]
     NotANotesFile,
     #[error("This notes file needs a different version of ERX Tools.")]

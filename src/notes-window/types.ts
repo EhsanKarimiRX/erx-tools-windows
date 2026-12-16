@@ -4,6 +4,7 @@
 
 /** Whether a notes file exists and whether it is open. */
 export interface NotesStatus {
+  hello: boolean;
   hasFile: boolean;
   unlocked: boolean;
 }

@@ -10,6 +10,7 @@ pub mod error;
 pub mod export;
 pub mod format;
 pub mod hardening;
+mod hello;
 pub mod instance;
 pub mod model;
 pub mod openflow;

@@ -279,20 +279,20 @@ The tests in `format_test.rs` and `crypto_test.rs` check:
 
 The fixed SHA-256 hash test in `crypto_test.rs` only guards against accidental changes of the format. The hash was produced by this code, so it is not an independent proof. No known-answer vectors from an independent implementation exist yet.
 
-## 15. Planned Windows Hello unlock
+## 15. Windows Hello unlock
 
 Show Windows Hello first. Explain when it is unavailable. Existing v1 notebooks retain passphrase access. New Hello notebooks skip passphrase creation. Before enrollment, explain that losing the device or its Hello key can make local notes permanently inaccessible. Recovery requires a separate portable copy and its passphrase, and covers only the content saved in that copy.
 
 ### Enrollment and unlock
 
 1. Have Windows collect the PIN in its own prompt. Require a fresh Windows Hello verification for each unlock, including when the Windows session is already open. Windows may also offer enrolled biometrics. Never collect the PIN in the webview or derive keys from it.
-2. Use a distinct versioned local container for Hello with a fresh random 32-byte body key, authenticated header and XChaCha20-Poly1305 body. Keep v1 parsing strict. In Rust, protect the body key with a non-exportable, user-specific TPM key. Bind the protected record to the exact immutable header and a versioned ERX Notes purpose label using authenticated encryption. Keep the record in local per-user app storage outside exports. Keep plaintext keys in zeroizing Rust buffers.
-3. Before enabling this path, demonstrate on hardware that using the key requires fresh verification, including consecutive attempts. A successful consent dialog followed by independently accessible key storage is insufficient. If the provider cannot enforce this requirement or prove TPM backing, offer passphrase access and explain why Hello is unavailable.
-4. Test an unwrap and authenticated body read before publishing enrollment. On unlock, validate the Hello header, unwrap for that header, authenticate the body and validate the payload before opening a session. Discard results if the notebook or lock state changed during the prompt. Cancellation or failure keeps the notebook locked. Offer retry and recovery from a portable file in a separate destination.
+2. The local Hello container has a 192-byte authenticated header. Bytes 0–7 contain `ERXHEL01`, 8–23 a random key identifier, 24–55 the SHA-256 digest of the trailer and 56–191 zeros. The nonce, XChaCha20-Poly1305 body and padding follow the v1 layout. The 512-byte trailer follows the padded container. The full header is associated data for the body.
+3. Split the random 32-byte body key using a fresh 32-byte random mask. Wrap the mask with a per-user Microsoft Platform Crypto Provider RSA key (OAEP-SHA256) and the masked body key with a Microsoft Passport RSA key (PKCS#1 v1.5). The trailer contains these two 256-byte ciphertexts in order. Both keys must disallow export. Require a hardware platform provider and mandatory authentication on the Hello key. Request a fresh gesture on each decryption. The Passport provider on the tested device rejected OAEP and did not expose the hardware implementation property on the key.
+4. Unwrap and compare the key before enrollment, then verify the staged notebook by authenticated readback. Validate the header, both shares, body and payload on unlock. A lock or protection change invalidates pending prompt results. Cancelling verification keeps the source state intact.
 
 ### Key lifetime
 
-Serialize protection changes with saves, unlock and lock. Verify the current passphrase before switching to Hello. Require fresh Hello verification and a confirmed new notebook passphrase before switching back. Stage a fresh key, header and encrypted notebook, verify readback with the destination method, then atomically switch the active generation. Keep the source usable until commit. Retire obsolete keys and local fallback copies after commit and retry pending cleanup after interruption. Ordinary saves retain the header.
+Verify the current passphrase before switching to Hello. Require fresh Hello verification and a confirmed new notebook passphrase before switching back. Both switches use the existing verified replacement procedure with new keys. Ordinary saves retain the header and trailer. Obsolete Windows keys are deleted on a best-effort basis after switching back. A crash or a provider refusing deletion can leave orphaned keys.
 
 ### Portable exports and automatic backups
 
@@ -308,4 +308,4 @@ For v0.5.8, require the user to create, save and confirm a dedicated backup pass
 
 Turning automation off pauses snapshots. Keep the export choice until the credential is removed. Removal also disables automation. Rotation applies only to future files. Backup words unlock portable copies and confer no local Hello unlock rights.
 
-Phase 2 must verify the Windows provider and prompt behavior on a supported device. See [Windows Hello](https://learn.microsoft.com/en-us/windows/security/identity-protection/windows-hello) and [key attestation](https://learn.microsoft.com/en-us/windows/uwp/security/microsoft-passport).
+Run the ignored hardware_round_trip test on a configured device and check that Windows prompts twice. See [Windows Hello](https://learn.microsoft.com/en-us/windows/security/identity-protection/windows-hello) and [key attestation](https://learn.microsoft.com/en-us/windows/uwp/security/microsoft-passport).

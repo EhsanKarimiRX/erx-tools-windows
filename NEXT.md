@@ -5,7 +5,7 @@ Test and commit each phase separately. Build a release after its three phases ar
 
 ## v0.5.6 — Windows Hello for Secure Notes
 
-### Phase 1: Protection design (documented in [Secure Notes format](docs/NOTES_FORMAT.md#15-planned-windows-hello-unlock))
+### Phase 1: Protection design (documented in [Secure Notes format](docs/NOTES_FORMAT.md#15-windows-hello-unlock))
 Present these choices in order during setup. Explain that both use XChaCha20-Poly1305 with a 256-bit key for note content.
 
 1. **Windows Hello (Windows PIN)** — Use your PIN on this device. Anyone with this device and your PIN can open your notes. No notebook passphrase is required. If you lose access to Hello, recovery depends on a portable encrypted copy and its passphrase.

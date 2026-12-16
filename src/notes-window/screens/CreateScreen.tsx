@@ -1,6 +1,8 @@
+import { useProtection } from "../protection";
 import { useEffect, useRef, useState } from "react";
 import GeneratedWords from "../GeneratedWords";
 import {
+  windowsHello,
   clearWords,
   confirmWordsSaved,
   copyWords,
@@ -21,7 +23,7 @@ interface CreateScreenProps {
   onCreated: () => void;
 }
 
-type Phase = "choose" | "words" | "retype" | "ready";
+type Phase = "method" | "choose" | "words" | "retype" | "ready";
 
 const WORD_COUNTS: number[] = Array.from(
   { length: MAX_WORDS - MIN_WORDS + 1 },
@@ -31,7 +33,8 @@ const WORD_COUNTS: number[] = Array.from(
 /** Create flow: choose a word count, save the words, type them again, create.
  * The words are shown for writing down and for nothing else. */
 export default function CreateScreen({ onCreated }: CreateScreenProps) {
-  const [phase, setPhase] = useState<Phase>("choose");
+  const [phase, setPhase] = useState<Phase>("method");
+  const { setHello } = useProtection();
   const [count, setCount] = useState(DEFAULT_WORDS);
   // The words live only in this component's React state. JavaScript cannot
   // wipe memory: dropping the state removes our reference, but old copies may
@@ -58,6 +61,21 @@ export default function CreateScreen({ onCreated }: CreateScreenProps) {
       }
     };
   }, []);
+
+  async function createHello() {
+    setWorking(true);
+    setError(null);
+    try {
+      await windowsHello("create");
+      created.current = true;
+      setHello(true);
+      onCreated();
+    } catch (problem) {
+      setError(toApiError(problem).message);
+    } finally {
+      setWorking(false);
+    }
+  }
 
   async function handleGenerate() {
     setWorking(true);
@@ -179,8 +197,30 @@ export default function CreateScreen({ onCreated }: CreateScreenProps) {
     <div className="nw-screen">
       <h2>Create your Secure Notes</h2>
 
+      {phase === "method" && (
+        <>
+          <p>Both methods encrypt your notes with XChaCha20-Poly1305 (256-bit).</p>
+          <section className="nw-method">
+            <h3>Windows Hello</h3>
+            <p>Use your Windows PIN on this device. Anyone with your PIN and this device can open your notes. Requires a compatible TPM.</p>
+            <p className="nw-hint">If you lose access to Hello, you can recover only notes you exported. Keep the export and its passphrase safe.</p>
+            <button className="nw-button-primary" disabled={working} onClick={createHello}>
+              {working ? "Waiting for Windows…" : "Use Windows Hello"}
+            </button>
+          </section>
+          <section className="nw-method">
+            <h3>Passphrase only</h3>
+            <p>Enter a separate set of words each time. Choose this for access independent of Windows. Longer random phrases are harder to guess.</p>
+            <button className="nw-button-secondary" disabled={working}
+              onClick={() => { setError(null); setPhase("choose"); }}>
+              Use a passphrase
+            </button>
+          </section>
+        </>
+      )}
       {phase === "choose" && (
         <>
+          <button className="nw-button-secondary" disabled={working} onClick={() => setPhase("method")}>Back to protection options</button>
           <p>
             Your notes are encrypted on this PC and protected by a set of words.
             If you lose the words, nobody can recover your notes, not even us.

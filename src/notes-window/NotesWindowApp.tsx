@@ -1,3 +1,4 @@
+import { Protection } from "./protection";
 import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { closeWindow, lockNotes, notesActivity, notesStatus } from "./api";
@@ -26,6 +27,7 @@ function saveLabel(state: SaveState): string {
 }
 
 export default function NotesWindowApp() {
+  const [hello, setHello] = useState(false);
   const [screen, setScreen] = useState<Screen>({ kind: "loading" });
   const [saveIndicator, setSaveIndicator] = useState<SaveState>("saved");
   const [usedBackup, setUsedBackup] = useState(false);
@@ -42,6 +44,7 @@ export default function NotesWindowApp() {
     notesStatus().then(
       (status) => {
         if (cancelled) return;
+        setHello(status.hello);
         if (!status.hasFile) {
           setScreen({ kind: "create" });
         } else if (!status.unlocked) {
@@ -205,6 +208,7 @@ export default function NotesWindowApp() {
   const onNotes = screen.kind === "notes";
 
   return (
+    <Protection.Provider value={{ hello, setHello }}>
     <div className="nw-root">
       <header className="nw-header">
         <h1 className="nw-title">Secure Notes</h1>
@@ -336,5 +340,6 @@ export default function NotesWindowApp() {
         )}
       </div>
     </div>
+    </Protection.Provider>
   );
 }

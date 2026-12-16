@@ -8,12 +8,13 @@
 
 use std::time::{Duration, Instant};
 
+use super::hello;
 use argon2::{Algorithm, Argon2, Params, Version};
 use chacha20poly1305::aead::{Aead, Payload};
 use chacha20poly1305::{KeyInit, XChaCha20Poly1305, XNonce};
 use hkdf::Hkdf;
 use hmac::{Hmac, Mac};
-use sha2::Sha256;
+use sha2::{Digest, Sha256};
 use zeroize::{Zeroize, Zeroizing};
 
 use super::error::NotesError;
@@ -67,6 +68,7 @@ impl CreateSettings {
 
 /// The header of a created or opened file and its body key. Wiped on drop.
 pub struct NotesKeys {
+    wrapped: Option<Box<[u8; hello::WRAPPED]>>,
     header_bytes: [u8; HEADER_LEN],
     body_key: Zeroizing<[u8; KEY_LEN]>,
 }
@@ -78,6 +80,72 @@ impl std::fmt::Debug for NotesKeys {
 }
 
 impl NotesKeys {
+    pub fn hello_id(&self) -> Option<[u8; 16]> {
+        self.wrapped
+            .as_ref()
+            .map(|_| self.header_bytes[8..24].try_into().unwrap())
+    }
+
+    pub fn enroll(hwnd: isize) -> Result<Self, NotesError> {
+        let mut id = [0; 16];
+        fill_random(&mut id)?;
+        let mut body_key = Zeroizing::new([0; 32]);
+        fill_random(body_key.as_mut())?;
+        let wrapped = Box::new(hello::enroll(&id, &body_key, hwnd)?);
+        Ok(Self::hello_record(id, body_key, wrapped))
+    }
+
+    #[cfg(test)]
+    pub fn synthetic_hello() -> Self {
+        Self::hello_record(
+            [1; 16],
+            Zeroizing::new([2; 32]),
+            Box::new([3; hello::WRAPPED]),
+        )
+    }
+
+    fn hello_record(
+        id: [u8; 16],
+        body_key: hello::Secret,
+        wrapped: Box<[u8; hello::WRAPPED]>,
+    ) -> Self {
+        let mut header_bytes = [0; HEADER_LEN];
+        header_bytes[..8].copy_from_slice(hello::MAGIC);
+        header_bytes[8..24].copy_from_slice(&id);
+        header_bytes[24..56].copy_from_slice(&Sha256::digest(&wrapped[..]));
+        Self {
+            header_bytes,
+            body_key,
+            wrapped: Some(wrapped),
+        }
+    }
+
+    pub fn from_hello(file: &[u8], hwnd: isize) -> Result<Self, NotesError> {
+        if !file.starts_with(hello::MAGIC)
+            || file.len() < PAD_BUCKET + hello::WRAPPED
+            || !(file.len() - hello::WRAPPED).is_multiple_of(PAD_BUCKET)
+        {
+            return Err(NotesError::DamagedFile);
+        }
+        let header_bytes: [u8; HEADER_LEN] = file[..HEADER_LEN].try_into().unwrap();
+        let wrapped: &[u8; hello::WRAPPED] = file.last_chunk().unwrap();
+        if header_bytes[24..56] != Sha256::digest(wrapped)[..]
+            || header_bytes[56..].iter().any(|&v| v != 0)
+        {
+            return Err(NotesError::DamagedFile);
+        }
+        let id = header_bytes[8..24].try_into().unwrap();
+        let body_key = hello::unwrap_key(&id, wrapped, hwnd)?;
+        Ok(Self {
+            header_bytes,
+            body_key,
+            wrapped: Some(Box::new(*wrapped)),
+        })
+    }
+    pub fn same_protection(&self, other: &Self) -> bool {
+        self.header_bytes == other.header_bytes && self.body_key[..] == other.body_key[..]
+    }
+
     /// The parsed header of this file.
     pub fn header(&self) -> Result<Header, NotesError> {
         Header::parse(&self.header_bytes)
@@ -104,12 +172,21 @@ impl NotesKeys {
         if file.len() != padded_file_len(payload.len()) {
             return Err(NotesError::Internal);
         }
+        if let Some(blob) = &self.wrapped {
+            file.extend_from_slice(&blob[..]);
+        }
         Ok(file)
     }
 
     /// Reads the payload back with the stored body key only. This is the fast
     /// check after a save: no Argon2 work and no words are involved.
     pub fn open_body(&self, file: &[u8]) -> Result<Zeroizing<Vec<u8>>, NotesError> {
+        let file = match &self.wrapped {
+            Some(blob) => file
+                .strip_suffix(&blob[..])
+                .ok_or(NotesError::DamagedFile)?,
+            None => file,
+        };
         if file.len() > MAX_FILE_BYTES {
             return Err(NotesError::FileTooLarge);
         }
@@ -334,6 +411,7 @@ pub(crate) fn create_with_flags(
     Ok((
         file,
         NotesKeys {
+            wrapped: None,
             header_bytes,
             body_key,
         },
@@ -419,6 +497,7 @@ pub fn open(
     let payload = open_body_with(&header_bytes, &body_key, file)?;
     Ok((
         NotesKeys {
+            wrapped: None,
             header_bytes,
             body_key,
         },

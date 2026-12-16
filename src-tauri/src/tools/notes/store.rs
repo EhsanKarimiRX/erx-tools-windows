@@ -10,6 +10,7 @@ use std::time::{Duration, SystemTime};
 use super::crypto::{CreateSettings, NotesKeys, create, open};
 use super::error::NotesError;
 use super::format::{HEADER_LEN, Header, MAX_FILE_BYTES};
+use super::hello;
 use super::model::NotesData;
 
 /// The current notes file.
@@ -338,6 +339,41 @@ impl NotesStore {
         }
     }
 
+    pub fn uses_hello(&self) -> bool {
+        for path in [self.main_path(), self.backup_path()] {
+            let mut magic = [0; 8];
+            if File::open(path)
+                .and_then(|mut f| f.read_exact(&mut magic))
+                .is_ok()
+            {
+                if &magic == hello::MAGIC {
+                    return true;
+                }
+                if &magic == b"ERXNOTES" {
+                    return false;
+                }
+            }
+        }
+        false
+    }
+
+    pub fn hello_file(&self, backup: bool) -> Result<Vec<u8>, NotesError> {
+        let path = if backup {
+            self.backup_path()
+        } else {
+            self.main_path()
+        };
+        self.read_optional(&path)?.ok_or(NotesError::NoNotesFile)
+    }
+
+    pub fn publish_hello(&self, keys: &NotesKeys, data: &NotesData) -> Result<(), NotesError> {
+        let payload = data.to_payload()?;
+        let file = keys.reseal(&payload)?;
+        let mut verify = |bytes: &[u8]| keys.open_body(bytes).is_ok_and(|v| v[..] == payload[..]);
+        self.write_atomic(&file, &mut verify, BackupPolicy::ReplaceWithNew)?;
+        Ok(())
+    }
+
     fn read_optional(&self, path: &Path) -> Result<Option<Vec<u8>>, NotesError> {
         let mut file = match File::open(path) {
             Ok(file) => file,
@@ -348,7 +384,8 @@ impl NotesStore {
         if !metadata.is_file() {
             return Err(NotesError::Io);
         }
-        if metadata.len() > MAX_FILE_BYTES as u64 {
+        let limit = MAX_FILE_BYTES + hello::WRAPPED;
+        if metadata.len() > limit as u64 {
             let mut header = [0; HEADER_LEN];
             if file.read_exact(&mut header).is_ok()
                 && matches!(Header::parse(&header), Err(NotesError::UnsupportedVersion))
@@ -358,10 +395,11 @@ impl NotesStore {
             return Err(NotesError::FileTooLarge);
         }
         let mut bytes = Vec::new();
-        file.take(MAX_FILE_BYTES as u64 + 1)
+        file.take(limit as u64 + 1)
             .read_to_end(&mut bytes)
             .map_err(|_| NotesError::Io)?;
-        if bytes.len() > MAX_FILE_BYTES {
+        if bytes.len() > limit || (bytes.len() > MAX_FILE_BYTES && !bytes.starts_with(hello::MAGIC))
+        {
             return Err(NotesError::FileTooLarge);
         }
         Ok(Some(bytes))

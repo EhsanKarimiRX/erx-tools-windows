@@ -100,6 +100,7 @@ fn s1_create_flow() {
     assert_eq!(
         session.status(),
         NotesStatus {
+            hello: false,
             has_file: false,
             unlocked: false,
         }
@@ -134,6 +135,7 @@ fn s1_create_flow() {
     assert_eq!(
         session.status(),
         NotesStatus {
+            hello: false,
             has_file: true,
             unlocked: true,
         }
@@ -565,6 +567,62 @@ fn s8_idle_lock() {
             .unwrap_err(),
         NotesError::DataInvalid
     );
+}
+
+#[test]
+fn hello_switch_preserves_notes_and_limits_export_modes() {
+    use super::crypto::NotesKeys;
+    let (_guard, mut session, old) = create_unlocked(test_clock());
+    let note = session.create_note("Test", "Synthetic text").unwrap();
+    session
+        .enable_hello(NotesKeys::synthetic_hello(), false)
+        .unwrap();
+    assert!(session.status().hello);
+    assert!(
+        session
+            .resolve_export_words(Some("current"), Some(&old))
+            .is_err()
+    );
+    let export = session.generate_export_words(8).unwrap().words.join(" ");
+    session.confirm_export_words_saved().unwrap();
+    assert!(session.retype_export_words(&export).unwrap());
+    assert!(session.resolve_export_words(Some("new"), None).is_ok());
+    session.lock();
+    assert!(session.status().hello);
+    assert!(session.unlock(&old).is_err());
+    session
+        .open_hello(NotesKeys::synthetic_hello(), false)
+        .unwrap();
+    assert_eq!(session.get_note(&note.id).unwrap().body, "Synthetic text");
+    let new = session.generate_words(8).unwrap().words.join(" ");
+    session.confirm_words_saved().unwrap();
+    assert!(session.retype_words(&new).unwrap());
+    session
+        .disable_hello(&NotesKeys::synthetic_hello(), &settings())
+        .unwrap();
+    session.lock();
+    assert!(!session.status().hello);
+    session.unlock(&new).unwrap();
+    assert_eq!(session.get_note(&note.id).unwrap().body, "Synthetic text");
+}
+
+#[test]
+fn hello_create_rejects_modified_body_and_key() {
+    use super::crypto::NotesKeys;
+    let (_guard, mut session) = fresh_session(test_clock());
+    session
+        .enable_hello(NotesKeys::synthetic_hello(), true)
+        .unwrap();
+    session.lock();
+    let keys = NotesKeys::synthetic_hello();
+    let file = session.hello_file(false).unwrap();
+    for offset in [8, 24, 192, 290, file.len() - 1] {
+        let mut damaged = file.clone();
+        damaged[offset] ^= 1;
+        assert!(keys.open_body(&damaged).is_err());
+    }
+    session.open_hello(keys, false).unwrap();
+    assert!(session.status().unlocked);
 }
 
 #[test]
