@@ -5,11 +5,14 @@ Test and commit each phase separately. Build a release after its three phases ar
 
 ## v0.5.6 — Windows Hello for Secure Notes
 
-### Phase 1: Protection design
-- Plan TPM-backed protection for the notebook key and preserve passphrase access to existing encrypted notebooks.
+### Phase 1: Protection design (documented in [Secure Notes format](docs/NOTES_FORMAT.md#15-planned-windows-hello-unlock))
+Present these choices in order during setup. Explain that both use XChaCha20-Poly1305 with a 256-bit key for note content.
+
+1. **Windows Hello (Windows PIN)** — Choose this for everyday access on this device. Anyone who can verify with your PIN on this device can open the notebook. Keep your notebook passphrase for recovery.
+2. **Passphrase only** — Choose this to keep notes independent of Windows sign-in. Enter your separate notebook passphrase each time. A long, random phrase makes guessing harder.
 
 ### Phase 2: Enrollment and unlock
-- Let users enable or disable Windows Hello and unlock their encrypted notebook with it. Keep passphrase unlock available.
+- Implement the choices above and let users switch in Settings. Require fresh Windows verification with PIN support for every Hello unlock. Keep passphrase unlock available.
 
 ### Phase 3: Fallback and recovery tests
 - Verify unlock after restarting Windows, cancelling a prompt, changing the passphrase, and losing access to Hello. Test passphrase access on systems without Hello or TPM.
