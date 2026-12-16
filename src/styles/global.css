@@ -118,20 +118,24 @@ button {
 }
 
 .home-footer {
+  --footer-control-size: 40px;
+  display: flex;
+  align-items: center;
   margin-top: auto;
-  padding: 10px 32px 14px;
-  color: var(--text-muted);
-  font-size: 12px;
+  padding: 10px 32px 16px;
 }
 
 /* ---------- Home screen: update badge (UpdateBadge component) ---------- */
 
 .update-badge {
+  color: var(--text-muted);
+  font-size: 12px;
   position: relative;
   display: inline-flex;
 }
 
 .update-badge-pill {
+  height: var(--footer-control-size);
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -439,15 +443,12 @@ select:focus-visible {
 /* ---------- Settings and About ---------- */
 
 .settings-fab {
-  position: fixed;
-  right: 20px;
-  bottom: 16px;
-  z-index: 50;
+  margin-left: auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 40px;
-  height: 40px;
+  width: var(--footer-control-size);
+  height: var(--footer-control-size);
   padding: 0;
   background: var(--surface);
   color: var(--text-muted);

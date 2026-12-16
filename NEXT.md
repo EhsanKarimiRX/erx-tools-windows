@@ -1,108 +1,66 @@
 # NEXT.md
 
-ERX Tools alternates between Tick (UI/visual) and Tock (technical/security) releases.
-Baseline for v0.5.4: v0.5.3 (released).
-Each release has three phases; each phase is tested and committed separately, and the release is only built after all three phases are complete.
-Completed items must be moved to the release notes and removed from this file.
-The v0.5 line plan: from v0.5.4 to v0.5.9; after that v0.6.0.
+ERX Tools v0.5.4 is released. The next planned releases are v0.5.5 for UI and visual changes, v0.5.6 for Windows Hello, v0.5.7 for Secure Notes improvements, and v0.5.8 for backups and security.
+Test and commit each phase separately. Build a release after its three phases are complete. Record completed work in the release notes and remove it from this roadmap.
 
-## v0.5.4 — Tock (passwords and screen protection)
+## v0.5.5 — UI and visual changes
 
-### Phase 2: Passphrase transfer and Copy (Quantum Resistance Vault)
-- **Direct transfer.** Whenever an in-app destination exists, transfer words between ERX Tools views without writing them to the system clipboard.
-- **Copy for other apps.** Keep it.
-- **Native Windows clipboard.** Set exclusion formats for clipboard history and cloud-sync.
-- **Automatic clearing.** Clear the app's copy after about 30 seconds.
-- Definition of done: test with Win+V and cloud clipboard that the words were not recorded in history.
+### Phase 1: Home and Settings
+- Replace the About button with a Settings button and move About into Settings. Preserve the About dialog's appearance and existing actions.
+- Let users reorder Home tiles by holding the left mouse button and dragging. Preserve the order after restarting the app, and verify that a regular click still opens the tool.
 
-### Phase 3: Screen capture protection (Quantum Resistance Vault)
-- **Enable.** Turn on Windows capture protection before Vault shows the words or opens the passphrase selection UI.
-- **Duration.** Keep it active while the words are visible and remove it after they are hidden or the user leaves Vault.
-- **System Manager.** After switching back, the cards must be capturable again.
-- **Documentation.** Document that the protection applies to the window and depends on the capture method.
-- Definition of done: test with Snipping Tool and screen recording, both during display and after exiting.
+### Phase 2: Appearance and clipboard warnings
+- Add Light, Dark, and System modes to Settings. In System mode, apply Windows theme changes live.
+- Check Home, System Manager, Vault, Secure Notes, and dialogs in all three modes.
+- Give the 30-second clipboard warning a visible warning color in both Secure Notes and Vault. Secure Notes currently lacks the color used in Vault. Check readability in Light, Dark, and System modes using the existing countdown behavior.
 
-## v0.5.5 — Tick (Home screen and Settings)
+### Phase 3: Secure Notes editor
+- Review the existing editor controls and fill the remaining gaps for five font sizes, bold, italic, underline, and strikethrough.
+- Support text color for a word, a selection, or the entire note, along with colored highlighting, small headings, and bulleted lists.
+- Verify that encrypted export and import preserve formatting. If the notebook format needs to change for a new formatting control, protect the upgrade with a backup.
 
-### Phase 1: Settings button instead of About
-- Replace the About button with a Settings button.
-- Move About into Settings; its display and frame must not change.
-- Definition of done: all previous About paths still work.
+## v0.5.6 — Windows Hello for Secure Notes
 
-### Phase 2: Display mode
-- A mode selector in Settings: Light, Dark, System.
-- Check every screen in all three modes (Home, System Manager, Vault, Secure Notes, dialogs).
-- "System" mode must also switch live when the Windows theme changes.
-- Later (optional): ??? (to be completed)
+### Phase 1: Protection design
+- Plan TPM-backed protection for the notebook key and preserve passphrase access to existing encrypted notebooks.
 
-### Phase 3: Move tiles
-- Reorder tool tiles by holding the left click on each tile.
-- Preserve the order after closing and reopening the app.
-- Definition of done: a simple click still opens the tool, and only holding starts a drag.
+### Phase 2: Enrollment and unlock
+- Let users enable or disable Windows Hello and unlock their encrypted notebook with it. Keep passphrase unlock available.
 
-## v0.5.6 — Tock (backup foundation)
+### Phase 3: Fallback and recovery tests
+- Verify unlock after restarting Windows, cancelling a prompt, changing the passphrase, and losing access to Hello. Test passphrase access on systems without Hello or TPM.
 
-### Phase 1: Verify encrypted backup portability
-- Export on one Windows system, restore with the correct password on another system, and verify the notes came back intact.
-- If a problem is found, fix it before moving to the next phase.
+## v0.5.7 — Secure Notes loading, saving, and organization
 
-### Phase 2: On-demand note content loading
-- On unlock, load only the list and load each note's content when it is selected.
-- Test with a large notebook (many notes) for unlock speed.
+### Phase 1: On-demand note content loading
+- On unlock, load the note list first and load each note's content when selected.
+- Test unlock speed with a large notebook.
 
-### Phase 3: Optional autosave
-- Turn autosave off and save manually.
+### Phase 2: Optional autosave
+- Let users turn off autosave and save manually.
 - Preserve each note's unsaved edits and undo/redo history when switching between notes.
-- Warn about unsaved changes only when exiting the app.
+- Warn about unsaved changes when exiting the app.
 
-## v0.5.7 — Tick (editor and folders)
+### Phase 3: Folder organization
+- Support creating, renaming, and deleting folders and moving notes between them.
+- Preserve folder organization in encrypted export and import.
 
-### Phase 1: Base formatting
-- Word toolbar: five font sizes, bold, italic, underline, and strikethrough.
-- Export and Import must preserve formatting.
-- Make the storage format upgrade safe with a backup before upgrading.
+## v0.5.8 — Backups and security
 
-### Phase 2: Colors and text structure
-- Text color for a word, selection, or the entire note.
-- Colored highlighting.
-- Small headings and bulleted lists.
+### Phase 1: Encrypted backup portability and automation
+- Export an encrypted backup on one Windows system, restore it with the correct passphrase on another, and verify that the notes and folder organization survive. Fix any compatibility issue found.
+- Add a Settings toggle to save a verified encrypted snapshot after each successful unlock once the notebook view opens.
+- Support a configurable retention count. Prune old backups only after the new snapshot has been saved and verified.
+- Support a configurable destination, including other drives. Handle unavailable destinations and explain that each backup uses the passphrase active when it was created.
 
-### Phase 3: Folders
-- Organize notes in folders.
-- Create, rename, delete folders, and move notes.
-- Export/Import must include folders.
+### Phase 2: Secure Notes security history
+- Add an independent Settings toggle for failed unlock reports. Show the local date and time in the unlocked notebook's settings. Store only event metadata and use a fixed mask such as `******` in the report.
+- Add a separate opt-in setting for passphrase change history. Encrypt saved entries under the current notebook protection, require the current passphrase before allowing the user to reveal a previous one, and let the user clear the history.
+- Keep previous passphrases available for deliberate viewing in Settings only. Unlock, import, restore, and encryption must never consult the history.
 
-## v0.5.8 — Tock (automatic backup)
+### Phase 3: Vault clipboard verification
+- Verify Vault's existing Windows cloud clipboard exclusion. Test Windows clipboard history and the 30-second clearing behavior again as part of the check.
 
-### Phase 1: Automatic backup core
-- A toggle in Settings.
-- After each successful unlock and once the notebook view opens, save a verified encrypted snapshot.
+## Later releases
 
-### Phase 2: Retention count
-- Configure the number of backups.
-- Prune excess backups only after the new snapshot has been saved and verified.
-
-### Phase 3: Destination and passphrase explanation
-- Choose a destination, with support for other drives and correct behavior when the drive is unavailable.
-- Show that each backup uses the passphrase active when it was created.
-
-## v0.5.9 — Tock (Secure Notes security)
-
-### Phase 1: Failed unlock report
-- An independent toggle in Settings.
-- Show the local date and time of each failed unlock in the unlocked notebook's settings.
-- Display a fixed mask such as `******`; record only event metadata and keep the submitted words and their length out of the report.
-
-### Phase 2: Passphrase change history
-- A separate, opt-in toggle.
-- Record when the passphrase changes and let the authenticated user deliberately reveal a previous passphrase for an older export.
-- Keep the history encrypted under the current notebook protection, require the current passphrase before revealing an entry, and let the user clear it.
-- Saved entries are for display in Settings only, and unlock/import/restore/encryption must never consult them.
-
-### Phase 3: Windows Hello
-- TPM-backed Windows Hello unlock for Secure Notes.
-- The words fallback path must remain.
-- Correct behavior on a system without Hello or TPM.
-
-## v0.6.0
-Plan after the v0.5.9 release.
+Plan the remaining v0.5 releases and v0.6.0 after v0.5.8.

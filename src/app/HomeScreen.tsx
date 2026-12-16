@@ -180,9 +180,8 @@ export default function HomeScreen({
 
       <footer className="home-footer">
         {version !== null && <UpdateBadge version={version} />}
+        <SettingsButton version={version} />
       </footer>
-
-      <SettingsButton version={version} />
     </div>
   );
 }
