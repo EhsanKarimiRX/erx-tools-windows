@@ -1,23 +1,7 @@
 # NEXT.md
 
-ERX Tools v0.5.4 is released. The next planned releases are v0.5.5 for UI and visual changes, v0.5.6 for Windows Hello, v0.5.7 for Secure Notes improvements, and v0.5.8 for backups and security.
+ERX Tools v0.5.5 is ready for publication. The next planned releases are v0.5.6 for Windows Hello, v0.5.7 for Secure Notes improvements, and v0.5.8 for backups and security.
 Test and commit each phase separately. Build a release after its three phases are complete. Record completed work in the release notes and remove it from this roadmap.
-
-## v0.5.5 — UI and visual changes
-
-### Phase 1: Home and Settings
-- Replace the About button with a Settings button and move About into Settings. Preserve the About dialog's appearance and existing actions.
-- Let users reorder Home tiles by holding the left mouse button and dragging. Preserve the order after restarting the app, and verify that a regular click still opens the tool.
-
-### Phase 2: Appearance and clipboard warnings
-- Add Light, Dark, and System modes to Settings. In System mode, apply Windows theme changes live.
-- Check Home, System Manager, Vault, Secure Notes, and dialogs in all three modes.
-- Give the 30-second clipboard warning a visible warning color in both Secure Notes and Vault. Secure Notes currently lacks the color used in Vault. Check readability in Light, Dark, and System modes using the existing countdown behavior.
-
-### Phase 3: Secure Notes editor
-- Review the existing editor controls and fill the remaining gaps for five font sizes, bold, italic, underline, and strikethrough.
-- Support text color for a word, a selection, or the entire note, along with colored highlighting, small headings, and bulleted lists.
-- Verify that encrypted export and import preserve formatting. If the notebook format needs to change for a new formatting control, protect the upgrade with a backup.
 
 ## v0.5.6 — Windows Hello for Secure Notes
 
