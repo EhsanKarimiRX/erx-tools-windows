@@ -48,7 +48,7 @@ const WORD_COUNTS: number[] = Array.from(
 /** Settings: preview mode and auto-lock time, plus an inline flow that replaces
  * the passphrase. The new words live only in this component's React state. */
 export default function SettingsScreen({ onBack, ref }: SettingsScreenProps) {
-  const { hello, setHello } = useProtection();
+  const { hasTpm, hello, setHello } = useProtection();
   const [enrolling, setEnrolling] = useState(false);
   const [preview, setPreview] = useState<PreviewMode>("titles");
   const [minutes, setMinutes] = useState("");
@@ -496,7 +496,7 @@ export default function SettingsScreen({ onBack, ref }: SettingsScreenProps) {
             >
               {hello ? "Switch to passphrase only" : "Change passphrase"}
             </button>
-            {!hello && !enrolling && (
+            {hasTpm && !hello && !enrolling && (
               <button className="nw-button-secondary" disabled={loading || saving || backupWorking}
                 onClick={() => setEnrolling(true)}>Switch to Windows Hello</button>
             )}

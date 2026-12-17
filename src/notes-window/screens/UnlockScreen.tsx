@@ -5,6 +5,7 @@ import { unlockNotes, windowsHello } from "../api";
 import { toApiError } from "../errors";
 
 interface UnlockScreenProps {
+  onRetry: () => void;
   notice: string | null;
   onUnlocked: (usedBackup: boolean) => void;
 }
@@ -12,13 +13,14 @@ interface UnlockScreenProps {
 /** Unlock flow: type the words, Ctrl+Enter or the button unlocks. The typed
  * words stay in state only and are cleared on success. */
 export default function UnlockScreen({
+  onRetry,
   notice,
   onUnlocked,
 }: UnlockScreenProps) {
   // The typed words live only in this component's React state. JavaScript
   // cannot wipe memory: clearing the state removes our reference, but old
   // copies may remain until the engine reuses them.
-  const { hello } = useProtection();
+  const { hello, hasTpm } = useProtection();
   const [typed, setTyped] = useState("");
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -36,6 +38,24 @@ export default function UnlockScreen({
       setError(toApiError(problem).message);
       setRunning(false);
     }
+  }
+
+  if (hello && !hasTpm) {
+    return (
+      <div className="nw-screen">
+        <div className="nw-unlock-card">
+          <h2>Notebook locked</h2>
+          <p role="alert">
+            Windows could not detect the TPM used to protect this notebook.
+            Reopen Secure Notes on the original device when its TPM is available.
+          </p>
+          <p>If you have an encrypted export, you can restore it in another notebook with its export passphrase.</p>
+          <button className="nw-button-primary" onClick={onRetry}>
+            Check again
+          </button>
+        </div>
+      </div>
+    );
   }
 
   return (

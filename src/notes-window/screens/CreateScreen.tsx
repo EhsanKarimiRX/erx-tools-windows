@@ -33,8 +33,8 @@ const WORD_COUNTS: number[] = Array.from(
 /** Create flow: choose a word count, save the words, type them again, create.
  * The words are shown for writing down and for nothing else. */
 export default function CreateScreen({ onCreated }: CreateScreenProps) {
-  const [phase, setPhase] = useState<Phase>("method");
-  const { setHello } = useProtection();
+  const { hasTpm, setHello } = useProtection();
+  const [phase, setPhase] = useState<Phase>(hasTpm ? "method" : "choose");
   const [count, setCount] = useState(DEFAULT_WORDS);
   // The words live only in this component's React state. JavaScript cannot
   // wipe memory: dropping the state removes our reference, but old copies may
@@ -220,7 +220,11 @@ export default function CreateScreen({ onCreated }: CreateScreenProps) {
       )}
       {phase === "choose" && (
         <>
-          <button className="nw-button-secondary" disabled={working} onClick={() => setPhase("method")}>Back to protection options</button>
+          {hasTpm && (
+            <button className="nw-button-secondary" disabled={working} onClick={() => setPhase("method")}>
+              Back to protection options
+            </button>
+          )}
           <p>
             Your notes are encrypted on this PC and protected by a set of words.
             If you lose the words, nobody can recover your notes, not even us.

@@ -1,6 +1,9 @@
 //! Windows Hello key operations. Only the Windows provider sees the PIN.
 use super::error::NotesError::{self, HelloUnavailable};
 use std::ptr::null_mut;
+use windows_sys::Win32::System::TpmBaseServices::{
+    TPM_DEVICE_INFO, TPM_VERSION_12, TPM_VERSION_20, Tbsi_GetDeviceInfo,
+};
 use windows_sys::Win32::{
     Foundation::LocalFree,
     Security::{
@@ -10,6 +13,34 @@ use windows_sys::Win32::{
 };
 use windows_sys::core::w;
 use zeroize::Zeroizing;
+
+fn detected_tpm(result: u32, version: u32) -> bool {
+    result == 0 && matches!(version, TPM_VERSION_12 | TPM_VERSION_20)
+}
+
+/// Query TBS without creating a key or displaying a verification prompt.
+pub fn has_tpm() -> bool {
+    let mut info = TPM_DEVICE_INFO::default();
+    // SAFETY: the writable buffer is exactly the size passed to TBS.
+    let result = unsafe { Tbsi_GetDeviceInfo(size_of_val(&info) as u32, (&raw mut info).cast()) };
+    detected_tpm(result, info.tpmVersion)
+}
+
+#[test]
+#[ignore = "Requires a Windows device with an available TPM"]
+fn detect_local_tpm() {
+    assert!(has_tpm());
+}
+
+#[test]
+fn tpm_detection_requires_a_successful_query_and_known_version() {
+    use windows_sys::Win32::Foundation::TBS_E_TPM_NOT_FOUND;
+    assert!(!detected_tpm(TBS_E_TPM_NOT_FOUND as u32, 0));
+    assert!(!detected_tpm(1, TPM_VERSION_20));
+    assert!(!detected_tpm(0, 0));
+    assert!(detected_tpm(0, TPM_VERSION_12));
+    assert!(detected_tpm(0, TPM_VERSION_20));
+}
 
 const BLOCK: usize = 256;
 pub const WRAPPED: usize = BLOCK * 2;
@@ -323,6 +354,7 @@ pub fn unwrap_key(
 #[test]
 #[ignore = "Creates a disposable Windows Hello key and requires two Windows prompts"]
 fn hardware_round_trip() {
+    assert!(has_tpm());
     let id = super::crypto::Randomness::random().unwrap().uuid;
     let secret = Zeroizing::new([42; 32]);
     let hwnd = 0;

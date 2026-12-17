@@ -74,6 +74,9 @@ pub async fn notes_hello(
     let shared = Arc::clone(&state.shared);
     let words = Zeroizing::new(typed.unwrap_or_default());
     tauri::async_runtime::spawn_blocking(move || {
+        if matches!(action, Create | Enable) && !super::hello::has_tpm() {
+            return Err(NotesError::HelloUnavailable.into());
+        }
         let generation = with_session(&shared, |session| {
             let status = session.status();
             match action {
@@ -456,13 +459,23 @@ pub fn on_exit(app: &AppHandle) {
     let _ = exit_save(&app.state::<NotesState>().shared);
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowStatus {
+    #[serde(flatten)]
+    notebook: NotesStatus,
+    has_tpm: bool,
+}
+
 #[tauri::command(async)]
 pub fn notes_status(
     window: tauri::Window,
     state: State<'_, NotesState>,
-) -> Result<NotesStatus, NotesCommandError> {
+) -> Result<WindowStatus, NotesCommandError> {
     check_window(&window)?;
-    with_session(&state.shared, |session| Ok(session.status()))
+    let has_tpm = super::hello::has_tpm();
+    let notebook = with_session(&state.shared, |session| Ok(session.status()))?;
+    Ok(WindowStatus { notebook, has_tpm })
 }
 
 #[tauri::command(async)]

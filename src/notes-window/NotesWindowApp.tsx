@@ -27,6 +27,7 @@ function saveLabel(state: SaveState): string {
 }
 
 export default function NotesWindowApp() {
+  const [hasTpm, setHasTpm] = useState(false);
   const [hello, setHello] = useState(false);
   const [screen, setScreen] = useState<Screen>({ kind: "loading" });
   const [saveIndicator, setSaveIndicator] = useState<SaveState>("saved");
@@ -45,6 +46,7 @@ export default function NotesWindowApp() {
     notesStatus().then(
       (status) => {
         if (cancelled) return;
+        setHasTpm(status.hasTpm);
         setHello(status.hello);
         if (!status.hasFile) {
           setScreen({ kind: "create" });
@@ -191,6 +193,11 @@ export default function NotesWindowApp() {
     }
   }
 
+  function retryStatus() {
+    setScreen({ kind: "loading" });
+    setStatusAttempt((attempt) => attempt + 1);
+  }
+
   async function openSettings() {
     setLocking(true);
     try {
@@ -211,7 +218,7 @@ export default function NotesWindowApp() {
   const onNotes = screen.kind === "notes";
 
   return (
-    <Protection.Provider value={{ hello, setHello }}>
+    <Protection.Provider value={{ hasTpm, hello, setHello }}>
     <div className="nw-root">
       <header className="nw-header">
         <h1 className="nw-title">Secure Notes</h1>
@@ -280,10 +287,7 @@ export default function NotesWindowApp() {
             <button
               type="button"
               className="nw-button-primary"
-              onClick={() => {
-                setScreen({ kind: "loading" });
-                setStatusAttempt((attempt) => attempt + 1);
-              }}
+              onClick={retryStatus}
             >
               Try again
             </button>
@@ -302,6 +306,7 @@ export default function NotesWindowApp() {
 
         {screen.kind === "unlock" && (
           <UnlockScreen
+            onRetry={retryStatus}
             notice={screen.notice}
             onUnlocked={(openedBackup) => {
               setUsedBackup(openedBackup);
