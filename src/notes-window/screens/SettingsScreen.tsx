@@ -1,5 +1,5 @@
 import { useProtection } from "../protection";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import GeneratedWords from "../GeneratedWords";
 import {
   windowsHello,
@@ -28,6 +28,7 @@ import {
 } from "../types";
 
 interface SettingsScreenProps {
+  ref: Ref<{ flush: () => Promise<boolean> }>;
   onBack: () => void;
 }
 
@@ -46,11 +47,14 @@ const WORD_COUNTS: number[] = Array.from(
 
 /** Settings: preview mode and auto-lock time, plus an inline flow that replaces
  * the passphrase. The new words live only in this component's React state. */
-export default function SettingsScreen({ onBack }: SettingsScreenProps) {
+export default function SettingsScreen({ onBack, ref }: SettingsScreenProps) {
   const { hello, setHello } = useProtection();
   const [enrolling, setEnrolling] = useState(false);
   const [preview, setPreview] = useState<PreviewMode>("titles");
-  const [minutes, setMinutes] = useState("10");
+  const [minutes, setMinutes] = useState("");
+  const pending = useRef(false);
+  const inFlight = useRef<Promise<boolean> | null>(null);
+  const autoSave = useRef<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -143,7 +147,25 @@ export default function SettingsScreen({ onBack }: SettingsScreenProps) {
     }, SAVED_MS);
   }
 
-  async function handleSave() {
+  useImperativeHandle(ref, () => ({ flush: handleSave }));
+
+  useEffect(() => {
+    if (!pending.current || !minutes) return;
+    autoSave.current = window.setTimeout(() => void handleSave(), 700);
+    return () => {
+      if (autoSave.current !== null) window.clearTimeout(autoSave.current);
+    };
+  }, [minutes, preview]);
+
+  function markChanged() {
+    pending.current = true;
+    setSaved(false);
+  }
+
+  async function handleSave(): Promise<boolean> {
+    if (autoSave.current !== null) window.clearTimeout(autoSave.current);
+    if (inFlight.current) return inFlight.current;
+    if (!pending.current) return true;
     setError(null);
     setSaved(false);
     const value = Number(minutes);
@@ -153,17 +175,24 @@ export default function SettingsScreen({ onBack }: SettingsScreenProps) {
       value > MAX_AUTO_LOCK
     ) {
       setError("Enter a whole number of minutes from 1 to 240.");
-      return;
+      return false;
     }
     setSaving(true);
-    try {
-      await setSettings(preview, value);
-      showSaved();
-    } catch (problem) {
-      setError(toApiError(problem).message);
-    } finally {
-      setSaving(false);
-    }
+    inFlight.current = setSettings(preview, value)
+      .then(() => {
+        pending.current = false;
+        showSaved();
+        return true;
+      })
+      .catch((problem) => {
+        setError(toApiError(problem).message);
+        return false;
+      })
+      .finally(() => {
+        inFlight.current = null;
+        setSaving(false);
+      });
+    return inFlight.current;
   }
 
   function handleExportAll() {
@@ -394,7 +423,9 @@ export default function SettingsScreen({ onBack }: SettingsScreenProps) {
               <button
                 type="button"
                 className="nw-button-secondary"
-                onClick={onBack}
+                onClick={async () => {
+                  if (await handleSave()) onBack();
+                }}
                 disabled={saving || backupWorking || working}
               >
                 Back
@@ -412,9 +443,10 @@ export default function SettingsScreen({ onBack }: SettingsScreenProps) {
                   id="nw-preview"
                   className="nw-select"
                   value={preview}
-                  onChange={(event) =>
-                    setPreview(event.target.value as PreviewMode)
-                  }
+                  onChange={(event) => {
+                    markChanged();
+                    setPreview(event.target.value as PreviewMode);
+                  }}
                   disabled={saving}
                 >
                   <option value="titles">Titles only</option>
@@ -433,10 +465,13 @@ export default function SettingsScreen({ onBack }: SettingsScreenProps) {
                   step={1}
                   inputMode="numeric"
                   value={minutes}
-                  onChange={(event) => setMinutes(event.target.value)}
+                  onChange={(event) => {
+                    markChanged();
+                    setMinutes(event.target.value);
+                  }}
                   disabled={saving}
                 />
-                <p className="nw-hint">minutes (1 to 240)</p>
+                <p className="nw-hint">Minutes of inactivity (1 to 240). Changes save automatically.</p>
               </div>
             </div>
           )}

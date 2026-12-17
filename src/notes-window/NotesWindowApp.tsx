@@ -18,7 +18,7 @@ type Screen =
   | { kind: "notes" }
   | { kind: "settings" };
 
-const ACTIVITY_THROTTLE_MS = 10_000;
+const ACTIVITY_THROTTLE_MS = 1_000;
 
 function saveLabel(state: SaveState): string {
   if (state === "saved") return "Saved";
@@ -38,6 +38,7 @@ export default function NotesWindowApp() {
   const [statusAttempt, setStatusAttempt] = useState(0);
   const lastActivity = useRef(0);
   const editor = useRef<{ flush: () => Promise<boolean> }>(null);
+  const settings = useRef<{ flush: () => Promise<boolean> }>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -125,9 +126,7 @@ export default function NotesWindowApp() {
     };
   }, []);
 
-  // The notes and settings screens report activity, at most once per 10
-  // seconds. Settings counts too so a passphrase change cannot be interrupted
-  // by the auto-lock timer while the user writes the words down.
+  // Count deliberate input. Mouse movement alone must not keep notes unlocked.
   useEffect(() => {
     if (screen.kind !== "notes" && screen.kind !== "settings") return;
     let cancelled = false;
@@ -150,12 +149,12 @@ export default function NotesWindowApp() {
 
     window.addEventListener("keydown", ping);
     window.addEventListener("pointerdown", ping);
-    window.addEventListener("pointermove", ping);
+    window.addEventListener("wheel", ping, { passive: true });
     return () => {
       cancelled = true;
       window.removeEventListener("keydown", ping);
       window.removeEventListener("pointerdown", ping);
-      window.removeEventListener("pointermove", ping);
+      window.removeEventListener("wheel", ping);
     };
   }, [screen.kind]);
 
@@ -164,6 +163,10 @@ export default function NotesWindowApp() {
     setLocking(true);
     setCloseAfterLock(close);
     try {
+      if (!force && (await settings.current?.flush()) === false) {
+        setLockError("Could not save your settings. Check the auto-lock time and try again.");
+        return;
+      }
       if (!force && (await editor.current?.flush()) === false) {
         setLockError("The editor could not send your latest changes for saving.");
         return;
@@ -336,7 +339,7 @@ export default function NotesWindowApp() {
         )}
 
         {screen.kind === "settings" && (
-          <SettingsScreen onBack={() => setScreen({ kind: "notes" })} />
+          <SettingsScreen ref={settings} onBack={() => setScreen({ kind: "notes" })} />
         )}
       </div>
     </div>

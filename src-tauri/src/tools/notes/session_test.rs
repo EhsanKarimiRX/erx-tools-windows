@@ -570,6 +570,38 @@ fn s8_idle_lock() {
 }
 
 #[test]
+fn hello_idle_lock_survives_reopen_and_resets_on_activity() {
+    use super::crypto::NotesKeys;
+    let clock = test_clock();
+    let (dir, mut session) = fresh_session(clock.clone());
+    session
+        .enable_hello(NotesKeys::synthetic_hello(), true)
+        .unwrap();
+    session.set_settings(PreviewMode::Titles, 1).unwrap();
+    session.save_now().unwrap();
+    drop(session);
+
+    let mut reopened = NotesSession::new(real_store(&dir.path), Box::new(clock.clone()));
+    reopened
+        .open_hello(NotesKeys::synthetic_hello(), false)
+        .unwrap();
+    assert_eq!(reopened.settings().unwrap().auto_lock_minutes, 1);
+    clock.advance(Duration::from_secs(50));
+    reopened.activity();
+    clock.advance(Duration::from_secs(59));
+    assert!(reopened.tick().locked.is_none());
+    clock.advance(Duration::from_secs(1));
+    assert!(reopened.tick().locked.is_some());
+    assert!(!reopened.status().unlocked);
+    reopened
+        .open_hello(NotesKeys::synthetic_hello(), false)
+        .unwrap();
+    assert_eq!(reopened.settings().unwrap().auto_lock_minutes, 1);
+    clock.advance(Duration::from_secs(60));
+    assert!(reopened.tick().locked.is_some());
+}
+
+#[test]
 fn hello_switch_preserves_notes_and_limits_export_modes() {
     use super::crypto::NotesKeys;
     let (_guard, mut session, old) = create_unlocked(test_clock());

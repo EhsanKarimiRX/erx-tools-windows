@@ -594,6 +594,9 @@ pub fn notes_activity(
 ) -> Result<(), NotesCommandError> {
     check_window(&window)?;
     with_session(&state.shared, |session| {
+        if !session.status().unlocked {
+            return Err(NotesError::NotUnlocked);
+        }
         session.activity();
         Ok(())
     })
@@ -638,7 +641,9 @@ pub fn notes_set_settings(
 ) -> Result<(), NotesCommandError> {
     check_window(&window)?;
     with_session(&state.shared, |session| {
-        session.set_settings(preview, auto_lock_minutes)
+        session.set_settings(preview, auto_lock_minutes)?;
+        session.save_now()?;
+        Ok(())
     })
 }
 
