@@ -9,11 +9,7 @@ use super::{
 use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
-use std::{
-    fs,
-    path::PathBuf,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::{fs, path::PathBuf, time::SystemTime};
 use zeroize::{Zeroize, Zeroizing};
 
 #[derive(Deserialize)]
@@ -53,6 +49,28 @@ pub struct BackupView {
     pub configured: bool,
 }
 
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum FileId {
+    Random(u128),
+    Legacy(u64),
+}
+
+impl FileId {
+    fn parse(stem: &str, prefix: &str) -> Option<Self> {
+        if let Some(token) = stem.strip_prefix('V') {
+            if token.len() != 64 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return None;
+            }
+            return Some(Self::Random(u128::from_str_radix(&token[..32], 16).ok()?));
+        }
+        let (stamp, tag) = stem.strip_prefix(prefix)?.split_once('-')?;
+        if stamp.len() != 20 || tag.len() != 32 || !tag.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        Some(Self::Legacy(stamp.parse().ok()?))
+    }
+}
+
 impl Config {
     pub fn new(
         folder: PathBuf,
@@ -88,7 +106,7 @@ impl Config {
 
     // Only remove snapshots whose name AND contents authenticate with this
     // notebook's independent retention key, even in a shared destination.
-    fn name(&self, stamp: u64, bytes: &[u8]) -> Result<String, NotesError> {
+    pub(super) fn legacy_name(&self, stamp: u64, bytes: &[u8]) -> Result<String, NotesError> {
         let mut mac =
             Hmac::<Sha256>::new_from_slice(&self.signing_key).map_err(|_| NotesError::Internal)?;
         mac.update(&stamp.to_be_bytes());
@@ -103,7 +121,18 @@ impl Config {
         ))
     }
 
-    fn candidates(&self) -> Result<Vec<(u64, PathBuf)>, NotesError> {
+    fn name(&self, nonce: u128, bytes: &[u8]) -> Result<String, NotesError> {
+        let mut mac =
+            Hmac::<Sha256>::new_from_slice(&self.signing_key).map_err(|_| NotesError::Internal)?;
+        mac.update(b"ERX automatic backup name v2");
+        mac.update(&nonce.to_be_bytes());
+        mac.update(bytes);
+        let tag = mac.finalize().into_bytes();
+        let short = u128::from_be_bytes(tag[..16].try_into().unwrap());
+        Ok(format!("V{nonce:032x}{short:032x}.erxnote"))
+    }
+
+    fn candidates(&self) -> Result<Vec<(SystemTime, PathBuf, FileId)>, NotesError> {
         let prefix = self.prefix();
         let mut files = Vec::new();
         for entry in fs::read_dir(&self.folder).map_err(|_| NotesError::BackupFolder)? {
@@ -116,22 +145,15 @@ impl Config {
                 continue;
             }
             let name = entry.file_name();
-            let Some(rest) = name
-                .to_str()
-                .and_then(|s| s.strip_prefix(&prefix))
-                .and_then(|s| s.strip_suffix(".erxnote"))
-            else {
+            let Some(stem) = name.to_str().and_then(|s| s.strip_suffix(".erxnote")) else {
                 continue;
             };
-            let Some((stamp, tag)) = rest.split_once('-') else {
-                continue;
-            };
-            if stamp.len() == 20
-                && tag.len() == 32
-                && tag.bytes().all(|b| b.is_ascii_hexdigit())
-                && let Ok(index) = stamp.parse::<u64>()
-            {
-                files.push((index, entry.path()));
+            if let Some(id) = FileId::parse(stem, &prefix) {
+                let modified = entry
+                    .metadata()
+                    .and_then(|m| m.modified())
+                    .map_err(|_| NotesError::BackupFolder)?;
+                files.push((modified, entry.path(), id));
             }
         }
         files.sort_unstable();
@@ -146,18 +168,8 @@ impl Config {
         {
             return Err(NotesError::BackupFolder);
         }
-        let previous = self.candidates()?;
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|_| NotesError::Internal)?
-            .as_millis() as u64;
-        let stamp = now.max(
-            previous
-                .last()
-                .map_or(0, |f| f.0)
-                .checked_add(1)
-                .ok_or(NotesError::BackupFolder)?,
-        );
+        let mut random = [0; 16];
+        getrandom::fill(&mut random).map_err(|_| NotesError::RandomUnavailable)?;
         let bytes = export::render_all_export(
             data,
             &ExportCrypto {
@@ -165,7 +177,9 @@ impl Config {
                 settings,
             },
         )?;
-        let path = self.folder.join(self.name(stamp, &bytes)?);
+        let path = self
+            .folder
+            .join(self.name(u128::from_be_bytes(random), &bytes)?);
         if path.try_exists().map_err(|_| NotesError::BackupFolder)? {
             return Err(NotesError::BackupFolder);
         }
@@ -180,15 +194,21 @@ impl Config {
             return Err(NotesError::VerifyFailed);
         }
         let Some(keep) = self.keep else { return Ok(()) };
+        let mut previous = self.candidates()?;
+        previous.retain(|(_, p, _)| p != &path);
         if previous.len() < keep as usize {
             return Ok(());
         }
         let mut remaining = keep - 1;
-        for (index, old) in previous.into_iter().rev() {
+        for (_, old, id) in previous.into_iter().rev() {
             let Ok(contents) = export::read_file_limited(&old, MAX_FILE_BYTES as u64) else {
                 continue;
             };
-            if old != self.folder.join(self.name(index, &contents)?) {
+            let expected = match id {
+                FileId::Random(nonce) => self.name(nonce, &contents)?,
+                FileId::Legacy(index) => self.legacy_name(index, &contents)?,
+            };
+            if old != self.folder.join(expected) {
                 continue;
             }
             if remaining > 0 {

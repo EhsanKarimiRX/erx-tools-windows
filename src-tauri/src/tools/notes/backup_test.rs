@@ -126,10 +126,28 @@ fn retention_only_prunes_verified_files_from_the_same_notebook() {
         list.sort();
         list
     };
-    for _ in 0..3 {
+    let mut before = Vec::new();
+    for i in 0..3 {
         config.snapshot(&data, &settings).unwrap();
+        let mut path = files().into_iter().find(|p| !before.contains(p)).unwrap();
+        let stem = path.file_stem().unwrap().to_str().unwrap();
+        assert_eq!(stem.len(), 65);
+        assert!(stem.starts_with('V') && stem[1..].bytes().all(|b| b.is_ascii_hexdigit()));
+        if i == 1 {
+            let legacy = folder
+                .path
+                .join(config.legacy_name(1, &fs::read(&path).unwrap()).unwrap());
+            fs::rename(&path, &legacy).unwrap();
+            path = legacy;
+        }
+        fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(100 + i))
+            .unwrap();
+        before.push(path);
     }
-    let before = files();
     assert_eq!(before.len(), 3);
     fs::write(&before[0], b"unmanaged content").unwrap();
     let manual = folder.path.join("manual.erxnote");

@@ -1,7 +1,7 @@
 # NEXT.md
 
 ERX Tools v0.5.5 is ready for publication. The next planned releases are v0.5.6 for Windows Hello, v0.5.7 for Secure Notes improvements, and v0.5.8 for backups and security.
-Test and commit each phase separately. Build a release after its three phases are complete. Record completed work in the release notes and remove it from this roadmap.
+Test and commit each phase separately. Build a release after its planned phases are complete. Record completed work in the release notes and remove it from this roadmap.
 
 ## v0.5.6 — Windows Hello for Secure Notes
 
@@ -18,7 +18,7 @@ Present these choices in order during setup. Explain that both use XChaCha20-Pol
 ### Phase 3: Fallback and recovery tests
 - Verify restart, cancellation, interrupted mode changes, loss of Hello and recovery from a portable export. Test passphrase changes and access on systems without Hello or TPM. Verify Hello rejects notebook-passphrase export requests and that new export words open the file on another device.
 
-## v0.5.7 — Secure Notes loading, saving, and organization
+## v0.5.7 — Secure Notes loading and saving
 
 ### Phase 1: On-demand note content loading
 - On unlock, load the note list first and load each note's content when selected.
@@ -29,14 +29,10 @@ Present these choices in order during setup. Explain that both use XChaCha20-Pol
 - Preserve each note's unsaved edits and undo/redo history when switching between notes.
 - Warn about unsaved changes when exiting the app.
 
-### Phase 3: Folder organization
-- Support creating, renaming, and deleting folders and moving notes between them.
-- Preserve folder organization in encrypted export and import.
-
 ## v0.5.8 — Backups and security
 
 ### Phase 1: Encrypted backup portability and automation
-- Export an encrypted backup on one Windows system, restore it with the correct passphrase on another, and verify that the notes and folder organization survive. Fix any compatibility issue found.
+- Export an encrypted backup on one Windows system, restore it with the correct passphrase on another, and verify that all note titles and contents survive. Fix any compatibility issue found.
 - Verify automatic backups in the Windows app after unlock, including an unavailable drive, keep-all mode and the default 20-copy limit. Check both Hello export choices, pausing, removing or rotating the backup passphrase and restoring older files.
 - Check that Secure Notes follows the app theme by default and remembers independent light and dark overrides after restart.
 
