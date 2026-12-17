@@ -37,10 +37,8 @@ Present these choices in order during setup. Explain that both use XChaCha20-Pol
 
 ### Phase 1: Encrypted backup portability and automation
 - Export an encrypted backup on one Windows system, restore it with the correct passphrase on another, and verify that the notes and folder organization survive. Fix any compatibility issue found.
-- Add a Settings toggle to save a verified encrypted snapshot after each successful unlock once the notebook view opens.
-- For Hello notebooks, require a dedicated reusable backup passphrase before enabling automatic backups. While configured, offer **Use Backup Passphrase** alongside **Generate New Passphrase** for `.erxnote` exports. Test both choices, disabling automation, removing or rotating the backup passphrase and restoring older files.
-- Support a configurable retention count. Prune old backups only after the new snapshot has been saved and verified.
-- Support a configurable destination, including other drives. Handle unavailable destinations and explain that each backup uses the passphrase active when it was created.
+- Verify automatic backups in the Windows app after unlock, including an unavailable drive, keep-all mode and the default 20-copy limit. Check both Hello export choices, pausing, removing or rotating the backup passphrase and restoring older files.
+- Check that Secure Notes follows the app theme by default and remembers independent light and dark overrides after restart.
 
 ### Phase 2: Secure Notes security history
 - Add an independent Settings toggle for failed unlock reports. Show the local date and time in the unlocked notebook's settings. Store only event metadata and use a fixed mask such as `******` in the report.

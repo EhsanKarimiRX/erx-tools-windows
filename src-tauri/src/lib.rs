@@ -66,6 +66,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             theme::set_appearance,
+            theme::notes_appearance,
             theme::get_appearance,
             // Central command registry: every command the frontend can call
             // is listed here exactly once. Adding a tool backend means adding
@@ -112,6 +113,7 @@ pub fn run() {
             tools::metadata_remover::commands::mr_reveal_files,
             // Secure Notes: words flows, note operations, lock and save.
             tools::notes::commands::notes_status,
+            tools::notes::commands::notes_backup,
             tools::notes::commands::notes_generate_words,
             tools::notes::commands::notes_refresh_word,
             tools::notes::commands::notes_confirm_words_saved,

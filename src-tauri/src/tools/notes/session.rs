@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, Zeroizing};
 
+use super::backup::{BackupView, Config};
 use super::clock::{Clock, utc_parts};
 use super::crypto::{CreateSettings, NotesKeys};
 use super::error::NotesError;
@@ -148,6 +149,7 @@ impl TickOutcome {
 
 /// The open notes and their timers. Never printed.
 struct Unlocked {
+    backup_pending: bool,
     keys: NotesKeys,
     data: NotesData,
     main_is_good: bool,
@@ -234,7 +236,7 @@ impl NotesSession {
                 return Err(NotesError::AlreadyExists);
             }
             let data = NotesData::new_empty();
-            self.store.publish_hello(&keys, &data)?;
+            self.store.replace_local_copies(&keys, &data)?;
             self.install(keys, data, false);
         } else {
             let u = self.unlocked.as_mut().ok_or(NotesError::NotUnlocked)?;
@@ -245,7 +247,7 @@ impl NotesSession {
                 self.store.save(&u.keys, &u.data, false)?;
                 u.main_is_good = true;
             }
-            self.store.publish_hello(&keys, &u.data)?;
+            self.store.replace_local_copies(&keys, &u.data)?;
             u.keys = keys;
             u.dirty = false;
             u.save_failed = false;
@@ -499,6 +501,15 @@ impl NotesSession {
         current_typed: Option<&str>,
     ) -> Result<Zeroizing<String>, NotesError> {
         match (mode, current_typed) {
+            (Some("backup"), None) => {
+                self.clear_export_words();
+                let open = self.unlocked.as_ref().ok_or(NotesError::NotUnlocked)?;
+                if open.keys.hello_id().is_none() {
+                    return Err(NotesError::DataInvalid);
+                }
+                let config = open.data.backup.as_ref().ok_or(NotesError::DataInvalid)?;
+                Ok(Zeroizing::new(config.words.clone()))
+            }
             (Some("new"), None) => self.take_export_words(),
             (Some("current"), Some(typed)) => {
                 let result = self.verify_current_words(typed);
@@ -538,6 +549,7 @@ impl NotesSession {
         self.generation += 1;
         let now = self.clock.now();
         self.unlocked = Some(Unlocked {
+            backup_pending: data.backup.as_ref().is_some_and(|c| c.enabled),
             keys,
             data,
             main_is_good: !backup,
@@ -638,6 +650,81 @@ impl NotesSession {
                 locked: None,
             },
         }
+    }
+
+    pub fn backup_view(&self) -> Result<BackupView, NotesError> {
+        let open = self.unlocked.as_ref().ok_or(NotesError::NotUnlocked)?;
+        Ok(Config::view(open.data.backup.as_ref()))
+    }
+
+    pub(crate) fn take_backup(&mut self) -> Result<Option<(Config, NotesData)>, NotesError> {
+        let open = self.unlocked.as_mut().ok_or(NotesError::NotUnlocked)?;
+        if !std::mem::take(&mut open.backup_pending) {
+            return Ok(None);
+        }
+        let Some(config) = open.data.backup.as_ref().filter(|c| c.enabled) else {
+            return Ok(None);
+        };
+        let mut policy = config.clone();
+        // A recovered, possibly older notebook must never prune newer copies.
+        if !open.main_is_good {
+            policy.keep = None;
+        }
+        Ok(Some((policy, self.export_data()?)))
+    }
+
+    pub fn configure_backup(
+        &mut self,
+        action: super::backup::Action,
+        folder: Option<std::path::PathBuf>,
+    ) -> Result<BackupView, NotesError> {
+        use super::backup::Action::*;
+        let open = self.unlocked.as_ref().ok_or(NotesError::NotUnlocked)?;
+        let mut next = open.data.backup.clone();
+        match action {
+            Setup { keep } => {
+                let words = self.take_export_words()?;
+                if let Some(config) = next.as_mut() {
+                    config.words.zeroize();
+                    config.words = words.to_string();
+                    config.keep = keep;
+                } else {
+                    next = Some(Config::new(
+                        folder.ok_or(NotesError::BackupFolder)?,
+                        keep,
+                        words,
+                    )?);
+                }
+            }
+            Update { enabled, keep } => {
+                let config = next.as_mut().ok_or(NotesError::DataInvalid)?;
+                config.enabled = enabled;
+                config.keep = keep;
+            }
+            Folder => {
+                next.as_mut().ok_or(NotesError::DataInvalid)?.folder =
+                    folder.ok_or(NotesError::BackupFolder)?
+            }
+            Forget => next = None,
+            _ => return Err(NotesError::DataInvalid),
+        }
+        if next.as_ref().is_some_and(|c| c.keep == Some(0)) {
+            return Err(NotesError::DataInvalid);
+        }
+        let open = self.unlocked.as_mut().ok_or(NotesError::NotUnlocked)?;
+        if !open.main_is_good {
+            self.store.save(&open.keys, &open.data, false)?;
+            open.main_is_good = true;
+        }
+        let old = std::mem::replace(&mut open.data.backup, next);
+        if let Err(error) = self.store.replace_local_copies(&open.keys, &open.data) {
+            open.data.backup = old;
+            return Err(error);
+        }
+        open.dirty = false;
+        open.save_failed = false;
+        open.last_activity = self.clock.now();
+        self.backup_view()
     }
 
     pub fn save_state(&self) -> SaveState {
@@ -751,7 +838,9 @@ impl NotesSession {
     /// A copy of the open notes for a full export. Fails when locked.
     pub fn export_data(&self) -> Result<NotesData, NotesError> {
         let unlocked = self.unlocked.as_ref().ok_or(NotesError::NotUnlocked)?;
-        Ok(unlocked.data.clone())
+        let mut data = unlocked.data.clone();
+        data.backup = None;
+        Ok(data)
     }
 
     /// Appends notes to the open notes, giving colliding ids a new value.

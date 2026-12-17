@@ -1,4 +1,7 @@
 import { useProtection } from "../protection";
+import { ArrowLeft, Check, DatabaseBackup, Monitor, Moon, Palette, ShieldCheck, Sun } from "lucide-react";
+import { currentTheme, initialTheme, updateTheme, type NotesTheme } from "../appearance";
+import BackupSettings from "../BackupSettings";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import GeneratedWords from "../GeneratedWords";
 import {
@@ -34,6 +37,17 @@ interface SettingsScreenProps {
 
 type ChangePhase = "choose" | "words" | "verify" | "done";
 
+const sections = [
+  ["Appearance", Palette],
+  ["Security", ShieldCheck],
+  ["Backups", DatabaseBackup],
+] as const;
+const themes = [
+  ["app", "Match app", Monitor],
+  ["light", "Light", Sun],
+  ["dark", "Dark", Moon],
+] as const;
+
 /** Must match MIN_AUTO_LOCK_MINUTES and MAX_AUTO_LOCK_MINUTES in
  * src-tauri/src/tools/notes/model.rs. */
 const MIN_AUTO_LOCK = 1;
@@ -49,6 +63,24 @@ const WORD_COUNTS: number[] = Array.from(
  * the passphrase. The new words live only in this component's React state. */
 export default function SettingsScreen({ onBack, ref }: SettingsScreenProps) {
   const { hasTpm, hello, setHello } = useProtection();
+  const [section, setSection] = useState<(typeof sections)[number][0]>("Appearance");
+  const [theme, setTheme] = useState<NotesTheme>(currentTheme);
+  const [themeBusy, setThemeBusy] = useState(false);
+  useEffect(() => { void initialTheme.then(() => setTheme(currentTheme())); }, []);
+
+  async function chooseTheme(value: NotesTheme) {
+    setThemeBusy(true);
+    setError(null);
+    try {
+      await updateTheme(value);
+      setTheme(value);
+      showSaved();
+    } catch {
+      setError("Could not save the Secure Notes theme.");
+    } finally {
+      setThemeBusy(false);
+    }
+  }
   const [enrolling, setEnrolling] = useState(false);
   const [preview, setPreview] = useState<PreviewMode>("titles");
   const [minutes, setMinutes] = useState("");
@@ -405,164 +437,168 @@ export default function SettingsScreen({ onBack, ref }: SettingsScreenProps) {
       {!changing && (
         <>
           <div className="nw-settings-bar">
+            <button className="nw-button-secondary" disabled={saving || backupWorking || working || themeBusy}
+              onClick={async () => { if (await handleSave()) onBack(); }}>
+              <ArrowLeft size={16} /> Back
+            </button>
             <h2>Settings</h2>
-            <div className="nw-settings-actions">
-              {saved && (
-                <span className="nw-muted" role="status">
-                  Settings saved.
-                </span>
-              )}
-              <button
-                type="button"
-                className="nw-button-primary"
-                onClick={() => void handleSave()}
-                disabled={loading || saving}
-              >
-                {saving ? "Saving..." : "Save settings"}
-              </button>
-              <button
-                type="button"
-                className="nw-button-secondary"
-                onClick={async () => {
-                  if (await handleSave()) onBack();
-                }}
-                disabled={saving || backupWorking || working}
-              >
-                Back
-              </button>
-            </div>
+            <span className="nw-hint" role="status">
+              {saving || themeBusy ? "Saving…" : saved ? <><Check size={15} /> Saved</> : ""}
+            </span>
           </div>
+          <nav className="nw-pref-nav" aria-label="Settings sections">
+            {sections.map(([name, Icon]) => (
+              <button key={name} aria-current={section === name ? "page" : undefined}
+                disabled={loading || saving || working || backupWorking || themeBusy}
+                onClick={async () => {
+                  if (await handleSave()) {
+                    setEnrolling(false);
+                    setTypedOld("");
+                    setError(null);
+                    setSection(name);
+                  }
+                }}>
+                <Icon size={17} />{name}
+              </button>
+            ))}
+          </nav>
+          {error && <p className="nw-error" role="alert">{error}</p>}
+          {loading && <p className="nw-muted">Loading settings…</p>}
 
-          {loading ? (
-            <p className="nw-muted">Loading settings...</p>
-          ) : (
-            <div className="nw-settings">
-              <div className="nw-settings-field">
-                <label htmlFor="nw-preview">Preview in list</label>
-                <select
-                  id="nw-preview"
-                  className="nw-select"
-                  value={preview}
-                  onChange={(event) => {
-                    markChanged();
-                    setPreview(event.target.value as PreviewMode);
-                  }}
-                  disabled={saving}
-                >
+          {!loading && section === "Appearance" && (
+            <section className="nw-pref-group">
+              <div className="nw-pref-row">
+                <div>
+                  <h3>Notes theme</h3>
+                  <p>Match ERX Tools or choose a theme just for Secure Notes.</p>
+                </div>
+                <div className="nw-theme-options" role="group" aria-label="Notes theme">
+                  {themes.map(([value, label, Icon]) => (
+                    <button key={value} aria-pressed={theme === value} disabled={themeBusy}
+                      onClick={() => void chooseTheme(value)}><Icon size={16} />{label}</button>
+                  ))}
+                </div>
+              </div>
+              <div className="nw-pref-row">
+                <div>
+                  <label htmlFor="nw-preview">Note preview</label>
+                  <p>Choose what appears in your note list.</p>
+                </div>
+                <select id="nw-preview" className="nw-select" value={preview} disabled={saving}
+                  onChange={event => { markChanged(); setPreview(event.target.value as PreviewMode); }}>
                   <option value="titles">Titles only</option>
                   <option value="first-line">Titles and first line</option>
                 </select>
               </div>
-
-              <div className="nw-settings-field">
-                <label htmlFor="nw-auto-lock">Auto-lock after</label>
-                <input
-                  id="nw-auto-lock"
-                  type="number"
-                  className="nw-input"
-                  min={MIN_AUTO_LOCK}
-                  max={MAX_AUTO_LOCK}
-                  step={1}
-                  inputMode="numeric"
-                  value={minutes}
-                  onChange={(event) => {
-                    markChanged();
-                    setMinutes(event.target.value);
-                  }}
-                  disabled={saving}
-                />
-                <p className="nw-hint">Minutes of inactivity (1 to 240). Changes save automatically.</p>
-              </div>
-            </div>
-          )}
-
-          {error !== null && (
-            <p className="nw-error" role="alert">
-              {error}
-            </p>
-          )}
-
-          <div className="nw-settings-actions">
-            <button
-              type="button"
-              className="nw-button-secondary"
-              onClick={() => {
-                changed.current = false;
-                setChangeError(null);
-                setPhase("choose");
-                setChanging(true);
-              }}
-              disabled={loading || saving || backupWorking || enrolling}
-            >
-              {hello ? "Switch to passphrase only" : "Change passphrase"}
-            </button>
-            {hasTpm && !hello && !enrolling && (
-              <button className="nw-button-secondary" disabled={loading || saving || backupWorking}
-                onClick={() => setEnrolling(true)}>Switch to Windows Hello</button>
-            )}
-          </div>
-          {enrolling && (
-            <section className="nw-method">
-              <h3>Use Windows Hello on this device</h3>
-              <p>Your current passphrase will stop opening this notebook. If you lose access to Hello, recovery requires a separate encrypted export and its words.</p>
-              <label htmlFor="nw-enable-hello">Current notebook passphrase</label>
-              <input id="nw-enable-hello" className="nw-textarea" type="password" autoComplete="off"
-                disabled={working} value={typedOld} onChange={event => setTypedOld(event.target.value)} />
-              <div className="nw-settings-actions">
-                <button className="nw-button-primary" onClick={enableHello} disabled={working || !typedOld.trim()}>Verify and switch</button>
-                <button className="nw-button-secondary" disabled={working}
-                  onClick={() => { setTypedOld(""); setEnrolling(false); }}>Cancel</button>
-              </div>
             </section>
           )}
 
-          <section className="nw-backup" aria-labelledby="nw-backup-title">
-            <h3 id="nw-backup-title" className="nw-pane-title">
-              Backup and restore
-            </h3>
-            <p className="nw-hint">
-              Export all notes to one encrypted file, or add the notes of a
-              backup or text file. Restored notes are added; existing notes stay
-              unchanged.
-            </p>
-            <div className="nw-settings-actions">
-              <button
-                type="button"
-                className="nw-button-secondary"
-                ref={exportAllButtonRef}
-                onClick={() => void handleExportAll()}
-                disabled={loading || saving || backupWorking || changing}
-              >
-                {(backupWorking && !exportAllOpen && importToken === null)
-                  ? "Working..."
-                  : "Export all notes"}
-              </button>
-              <button
-                type="button"
-                className="nw-button-secondary"
-                ref={restoreButtonRef}
-                onClick={() => void handleRestore()}
-                disabled={loading || saving || backupWorking}
-              >
-                Restore from file
-              </button>
-            </div>
-            {backupMessage !== null && (
-              <p className="nw-status" role="status">
-                {backupMessage}
-              </p>
-            )}
-            {backupNotice !== null && (
-              <p className="nw-warning" role="status">
-                {backupNotice}
-              </p>
-            )}
-            {backupError !== null && (
-              <p className="nw-error" role="alert">
-                {backupError}
-              </p>
-            )}
-          </section>
+          {!loading && section === "Security" && (
+            <section className="nw-pref-group">
+              <div className="nw-pref-row">
+                <div>
+                  <label htmlFor="nw-auto-lock">Auto-lock after</label>
+                  <p>Lock after 1 to 240 minutes of inactivity.</p>
+                </div>
+                <div className="nw-retain-controls">
+                  <input id="nw-auto-lock" type="number" className="nw-input"
+                    min={MIN_AUTO_LOCK} max={MAX_AUTO_LOCK} step={1} inputMode="numeric"
+                    value={minutes} disabled={saving}
+                    onChange={event => { markChanged(); setMinutes(event.target.value); }} />
+                  <span>minutes</span>
+                </div>
+              </div>
+              <div className="nw-pref-row">
+                <div>
+                  <h3>Notebook protection</h3>
+                  <p>{hello ? "Windows Hello on this device" : "Passphrase only"}</p>
+                </div>
+                <div className="nw-settings-actions">
+                  <button className="nw-button-secondary" disabled={saving || enrolling}
+                    onClick={async () => {
+                      if (!(await handleSave())) return;
+                      changed.current = false;
+                      setChangeError(null);
+                      setPhase("choose");
+                      setChanging(true);
+                    }}>
+                    {hello ? "Switch to passphrase only" : "Change passphrase"}
+                  </button>
+                  {hasTpm && !hello && !enrolling && (
+                    <button className="nw-button-secondary" disabled={saving}
+                      onClick={async () => { if (await handleSave()) setEnrolling(true); }}>
+                      Switch to Windows Hello
+                    </button>
+                  )}
+                </div>
+              </div>
+              {enrolling && (
+                <section className="nw-method">
+                  <h3>Use Windows Hello on this device</h3>
+                  <p>Your current passphrase will stop opening this notebook. If you lose access to Hello, recovery requires a separate encrypted export and its words.</p>
+                  <label htmlFor="nw-enable-hello">Current notebook passphrase</label>
+                  <input id="nw-enable-hello" className="nw-textarea" type="password" autoComplete="off"
+                    disabled={working} value={typedOld} onChange={event => setTypedOld(event.target.value)} />
+                  <div className="nw-settings-actions">
+                    <button className="nw-button-primary" onClick={enableHello} disabled={working || !typedOld.trim()}>Verify and switch</button>
+                    <button className="nw-button-secondary" disabled={working}
+                      onClick={() => { setTypedOld(""); setEnrolling(false); }}>Cancel</button>
+                  </div>
+                </section>
+              )}
+            </section>
+          )}
+
+          {!loading && section === "Backups" && (
+            <>
+              <BackupSettings busy={backupWorking} setBusy={setBackupWorking} />
+              <section className="nw-pref-group">
+                <div className="nw-pref-row">
+                  <div>
+                    <h3>Export and restore</h3>
+                    <p>Export the entire notebook or add notes from a file. Existing notes are preserved.</p>
+                  </div>
+                  <div className="nw-settings-actions">
+                    <button
+                      type="button"
+                      className="nw-button-secondary"
+                      ref={exportAllButtonRef}
+                      onClick={() => void handleExportAll()}
+                      disabled={loading || saving || backupWorking || changing}
+                    >
+                      {(backupWorking && !exportAllOpen && importToken === null)
+                        ? "Working..."
+                        : "Export all notes"}
+                    </button>
+                    <button
+                      type="button"
+                      className="nw-button-secondary"
+                      ref={restoreButtonRef}
+                      onClick={() => void handleRestore()}
+                      disabled={loading || saving || backupWorking}
+                    >
+                      Restore from file
+                    </button>
+                  </div>
+                </div>
+                  {backupMessage !== null && (
+                    <p className="nw-status" role="status">
+                      {backupMessage}
+                    </p>
+                  )}
+                  {backupNotice !== null && (
+                    <p className="nw-warning" role="status">
+                      {backupNotice}
+                    </p>
+                  )}
+                  {backupError !== null && (
+                    <p className="nw-error" role="alert">
+                      {backupError}
+                    </p>
+                  )}
+              </section>
+            </>
+          )}
         </>
       )}
 

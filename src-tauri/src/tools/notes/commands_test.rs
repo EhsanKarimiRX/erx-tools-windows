@@ -155,8 +155,8 @@ fn w1_window_label() {
 #[test]
 fn w2_source_scan_commands() {
     let source = include_str!("commands.rs");
-    assert_eq!(source.matches("#[tauri::command").count(), 32);
-    assert_eq!(source.matches("check_window(&window)").count(), 32);
+    assert_eq!(source.matches("#[tauri::command").count(), 33);
+    assert_eq!(source.matches("check_window(&window)").count(), 33);
 }
 
 #[test]
@@ -223,6 +223,7 @@ fn w3_source_scan_lib() {
     let source = include_str!("../../lib.rs");
     let names = [
         "notes_status",
+        "notes_backup",
         "notes_generate_words",
         "notes_refresh_word",
         "notes_confirm_words_saved",

@@ -1120,51 +1120,131 @@
 
 /* ---------- Settings and change passphrase ---------- */
 
-.nw-settings {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  max-width: 360px;
-}
-
-.nw-settings-field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.nw-settings-field label {
-  color: var(--text-muted);
-  font-size: 13px;
-}
-
 .nw-hint {
   margin: 0;
   color: var(--text-muted);
   font-size: 12.5px;
 }
 
-.nw-settings-actions {
+.nw-settings-actions, .nw-retain-controls, .nw-settings-bar,
+.nw-settings-bar .nw-hint {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
-.nw-settings-bar {
+.nw-settings-bar { gap: 16px; }
+.nw-settings-bar .nw-hint { margin-inline-start: auto; }
+
+.nw-pref-nav, .nw-theme-options {
   display: flex;
-  justify-content: space-between;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.nw-pref-nav { border-bottom: 1px solid var(--border); }
+
+.nw-pref-nav button, .nw-theme-options button {
+  display: inline-flex;
+  justify-content: center;
   align-items: center;
-  gap: 10px;
-  margin-bottom: 8px;
+  gap: 7px;
+  padding: 8px 12px;
+  font: inherit;
+  font-size: 14px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
 }
-
-.nw-settings-bar h2 {
-  margin: 0;
+.nw-pref-nav button {
+  min-height: 40px;
+  border-radius: 7px 7px 0 0;
+  border-bottom: 2px solid transparent;
 }
-
-.nw-settings-bar .nw-settings-actions {
+.nw-pref-nav button[aria-current] {
+  color: var(--accent);
+  border-color: currentColor;
+  font-weight: 600;
+}
+.nw-pref-nav button:hover, .nw-theme-options button:hover {
+  background: var(--surface-hover);
+}
+.nw-pref-group {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 0 18px;
+  container-type: inline-size;
+}
+.nw-pref-row {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 17px 0;
+}
+.nw-pref-row + .nw-pref-row { border-top: 1px solid var(--border); }
+.nw-pref-row > :first-child { min-width: 0; flex: 1; }
+.nw-pref-row > :nth-child(2) { flex-shrink: 0; }
+.nw-pref-row .nw-settings-actions { max-width: 52%; justify-content: flex-end; }
+.nw-pref-row h3, .nw-pref-row h4, .nw-pref-row label {
   margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.nw-pref-row p {
+  margin-top: 4px;
+  color: var(--text-muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.nw-pref-group > p { padding-bottom: 14px; overflow-wrap: anywhere; }
+.nw-pref-row .nw-select { width: auto; max-width: 100%; }
+.nw-retain-controls .nw-input { width: 84px; }
+.nw-theme-options {
+  border-radius: 10px;
+  padding: 3px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+.nw-theme-options button[aria-pressed="true"] {
+  color: var(--on-accent);
+  background: var(--accent);
+}
+.nw-switch {
+  display: flex;
+  align-items: center;
+  width: 44px;
+  height: 25px;
+  border-radius: 15px;
+  border: 1px solid var(--text-muted);
+  padding: 3px;
+  background: var(--bg);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.nw-switch span { width: 17px; height: 17px; border-radius: 50%; background: currentColor; }
+.nw-switch[aria-checked="true"] {
+  justify-content: flex-end;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+.nw-pref-group .nw-method { margin-bottom: 16px; }
+.nw-pref-nav button:disabled, .nw-switch:disabled { opacity: .6; cursor: default; }
+
+@container (max-width: 540px) {
+  .nw-pref-row:not(:has(.nw-switch)) { flex-direction: column; align-items: stretch; gap: 10px; }
+  .nw-pref-row .nw-settings-actions { max-width: 100%; justify-content: flex-start; }
+  .nw-theme-options button { flex: 1; padding-inline: 5px; }
+}
+@media (max-width: 460px) {
+  .nw-pref-nav button { flex: 1; padding-inline: 4px; font-size: 13px; }
+  .nw-pref-nav svg, .nw-theme-options svg { display: none; }
+  .nw-pref-group { padding-inline: 12px; }
 }
 
 .nw-change {
@@ -1257,14 +1337,6 @@
   color: var(--text-muted);
   font-size: 12.5px;
   overflow-wrap: anywhere;
-}
-
-.nw-backup {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding-top: 14px;
-  border-top: 1px solid var(--border);
 }
 
 /* ---------- Export and import dialogs ---------- */

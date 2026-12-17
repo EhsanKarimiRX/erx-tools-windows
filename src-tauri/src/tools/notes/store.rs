@@ -366,8 +366,13 @@ impl NotesStore {
         self.read_optional(&path)?.ok_or(NotesError::NoNotesFile)
     }
 
-    pub fn publish_hello(&self, keys: &NotesKeys, data: &NotesData) -> Result<(), NotesError> {
-        let payload = data.to_payload()?;
+    /// Replace both copies when keys or local backup credentials change.
+    pub fn replace_local_copies(
+        &self,
+        keys: &NotesKeys,
+        data: &NotesData,
+    ) -> Result<(), NotesError> {
+        let payload = data.local_payload()?;
         let file = keys.reseal(&payload)?;
         let mut verify = |bytes: &[u8]| keys.open_body(bytes).is_ok_and(|v| v[..] == payload[..]);
         self.write_atomic(&file, &mut verify, BackupPolicy::ReplaceWithNew)?;
@@ -424,7 +429,7 @@ impl NotesStore {
         if self.exists() {
             return Err(NotesError::AlreadyExists);
         }
-        let payload = data.to_payload()?;
+        let payload = data.local_payload()?;
         let (file, keys) = create(normalized_words, settings, &payload)?;
         {
             let mut verify = |read: &[u8]| match keys.open_body(read) {
@@ -513,7 +518,7 @@ impl NotesStore {
         data: &NotesData,
         main_is_good: bool,
     ) -> Result<SaveReport, NotesError> {
-        let payload = data.to_payload()?;
+        let payload = data.local_payload()?;
         let file = keys.reseal(&payload)?;
         let policy = if main_is_good {
             BackupPolicy::Rotate
@@ -535,7 +540,7 @@ impl NotesStore {
         settings: &CreateSettings,
         data: &NotesData,
     ) -> Result<(NotesKeys, SaveReport), NotesError> {
-        let payload = data.to_payload()?;
+        let payload = data.local_payload()?;
         let (file, keys) = create(new_words, settings, &payload)?;
         let report = {
             let mut verify = |read: &[u8]| match keys.open_body(read) {

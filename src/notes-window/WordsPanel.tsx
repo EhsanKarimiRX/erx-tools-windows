@@ -32,6 +32,7 @@ import {
 } from "./types";
 
 interface WordsPanelProps {
+  backup?: boolean;
   onReady: () => void;
   onCancel: () => void;
 }
@@ -45,7 +46,7 @@ const WORD_COUNTS: number[] = Array.from(
 
 /** Export words flow: choose a count, save the words, type them again.
  * After a correct retype the parent decides what happens next. */
-export default function WordsPanel({ onReady, onCancel }: WordsPanelProps) {
+export default function WordsPanel({ onReady, onCancel, backup = false }: WordsPanelProps) {
   const [phase, setPhase] = useState<Phase>("choose");
   const [count, setCount] = useState(DEFAULT_WORDS);
   // The words live only in this component's React state. JavaScript cannot
@@ -226,16 +227,20 @@ export default function WordsPanel({ onReady, onCancel }: WordsPanelProps) {
 
   return (
     <div className="nw-screen" onKeyDown={handleKeyDown}>
-      <h2 ref={headingRef} tabIndex={-1}>Words for this exported file</h2>
+      <h2 id="nw-word-title" ref={headingRef} tabIndex={-1}>
+        {backup ? "Backup passphrase" : "Words for this exported file"}
+      </h2>
 
       {phase === "choose" && (
         <>
-          <p>
+          {backup ? (
+            <p>Save these words outside this device. You will need them to restore each backup made with this passphrase.</p>
+          ) : <p>
             These words protect only this exported file. They are different
             from your notebook words. If you lose them, nobody can recover the
             file, not even us. This file keeps its own words if you change your
             Secure Notes password later.
-          </p>
+          </p>}
           <div className="nw-field">
             <label htmlFor="nw-export-word-count">Number of words</label>
             <select

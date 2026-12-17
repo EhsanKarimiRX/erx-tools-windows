@@ -1,7 +1,7 @@
 import { Protection } from "./protection";
 import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { closeWindow, lockNotes, notesActivity, notesStatus } from "./api";
+import { backupAction, closeWindow, lockNotes, notesActivity, notesStatus } from "./api";
 import { isCode, toApiError } from "./errors";
 import CreateScreen from "./screens/CreateScreen";
 import NotesScreen from "./screens/NotesScreen";
@@ -32,6 +32,19 @@ export default function NotesWindowApp() {
   const [screen, setScreen] = useState<Screen>({ kind: "loading" });
   const [saveIndicator, setSaveIndicator] = useState<SaveState>("saved");
   const [usedBackup, setUsedBackup] = useState(false);
+  const [backupError, setBackupError] = useState<string | null>(null);
+  const opened = screen.kind === "notes" || screen.kind === "settings";
+  useEffect(() => {
+    if (!opened) return;
+    let active = true;
+    setBackupError(null);
+    void backupAction({ type: "run" }).catch((error) => {
+      if (active && !isCode(error, "not_unlocked")) {
+        setBackupError(toApiError(error).message);
+      }
+    });
+    return () => { active = false; };
+  }, [opened]);
   const [lockError, setLockError] = useState<string | null>(null);
   const [locking, setLocking] = useState(false);
   const [closeRequested, setCloseRequested] = useState(false);
@@ -318,6 +331,12 @@ export default function NotesWindowApp() {
 
         {(onNotes || screen.kind === "settings") && (
           <>
+            {backupError && (
+              <div className="nw-banner" role="alert">
+                <p>Automatic backup — {backupError}</p>
+                <button className="nw-button-secondary" onClick={() => setBackupError(null)}>Dismiss</button>
+              </div>
+            )}
             {onNotes && usedBackup && (
               <div className="nw-banner" role="status">
                 <p>

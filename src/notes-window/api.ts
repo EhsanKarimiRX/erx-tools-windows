@@ -20,6 +20,22 @@ import type {
   WordsView,
 } from "./types";
 
+export interface BackupView {
+  enabled: boolean;
+  configured: boolean;
+  folder: string | null;
+  keep: number | null;
+}
+
+type BackupAction =
+  | { type: "read" | "run" | "folder" | "forget" }
+  | { type: "setup"; keep: number | null }
+  | { type: "update"; enabled: boolean; keep: number | null };
+
+export function backupAction(action: BackupAction) {
+  return invoke<BackupView | null>("notes_backup", { action });
+}
+
 export async function notesStatus(): Promise<NotesStatus> {
   try {
     return await invoke<NotesStatus>("notes_status");

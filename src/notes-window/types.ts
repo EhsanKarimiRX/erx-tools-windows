@@ -114,7 +114,7 @@ export interface ChangePassphraseResult {
 }
 
 /** Which words an export uses (serde rename_all = "lowercase"). */
-export type ExportPassphraseMode = "new" | "current";
+export type ExportPassphraseMode = "new" | "current" | "backup";
 
 /** How a restore ended (tagged by "status"). */
 export type ImportResult =

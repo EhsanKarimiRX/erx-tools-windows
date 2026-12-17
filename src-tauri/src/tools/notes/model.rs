@@ -217,6 +217,9 @@ impl Drop for Note {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NotesData {
+    // Only the local, authenticated notebook writer may serialize this field.
+    #[serde(default, skip_serializing)]
+    pub(crate) backup: Option<super::backup::Config>,
     pub version: u32,
     #[serde(default)]
     pub settings: Settings,
@@ -233,6 +236,7 @@ impl NotesData {
     /// A payload with the current version, default settings and no notes.
     pub fn new_empty() -> NotesData {
         NotesData {
+            backup: None,
             version: 1,
             settings: Settings::default(),
             notes: Vec::new(),
@@ -279,7 +283,28 @@ impl NotesData {
         Ok(())
     }
 
-    /// Validates and serializes the payload; the bytes are wiped on drop.
+    pub(crate) fn local_payload(&self) -> Result<Zeroizing<Vec<u8>>, NotesError> {
+        let Some(backup) = &self.backup else {
+            return self.to_payload();
+        };
+        self.validate()?;
+        #[derive(Serialize)]
+        struct Local<'a> {
+            #[serde(flatten)]
+            data: &'a NotesData,
+            backup: &'a super::backup::Config,
+        }
+        let bytes = Zeroizing::new(
+            serde_json::to_vec(&Local { data: self, backup })
+                .map_err(|_| NotesError::DataInvalid)?,
+        );
+        if bytes.len() > MAX_PAYLOAD_BYTES {
+            return Err(NotesError::NotesTooLarge);
+        }
+        Ok(bytes)
+    }
+
+    /// Portable payload. Local backup credentials and paths are always omitted.
     pub fn to_payload(&self) -> Result<Zeroizing<Vec<u8>>, NotesError> {
         self.validate()?;
         let bytes = serde_json::to_vec(self).map_err(|_| NotesError::DataInvalid)?;

@@ -1,0 +1,152 @@
+use super::{
+    backup::Action,
+    clock::RealClock,
+    crypto::{CreateSettings, NotesKeys},
+    error::NotesError,
+    export::{ImportOutcome, open_export_typed},
+    session::NotesSession,
+    test_support::{TempDir, real_store},
+};
+use std::fs;
+use zeroize::Zeroizing;
+
+fn setup(session: &mut NotesSession, folder: &TempDir) -> Zeroizing<String> {
+    let words = Zeroizing::new(session.generate_export_words(8).unwrap().words.join(" "));
+    session.confirm_export_words_saved().unwrap();
+    assert!(session.retype_export_words(&words).unwrap());
+    session
+        .configure_backup(Action::Setup { keep: None }, Some(folder.path.clone()))
+        .unwrap();
+    words
+}
+
+#[test]
+fn hello_backup_is_portable_and_keeps_secrets_out_of_exports() {
+    let dir = TempDir::new();
+    let folder = TempDir::new();
+    let mut notes = NotesSession::new(real_store(&dir.path), Box::new(RealClock));
+    notes
+        .enable_hello(NotesKeys::synthetic_hello(), true)
+        .unwrap();
+    notes.create_note("Test", "آزمون").unwrap();
+    assert!(
+        notes
+            .configure_backup(Action::Setup { keep: Some(20) }, Some(folder.path.clone()))
+            .is_err()
+    );
+    let words = setup(&mut notes, &folder);
+    notes.lock();
+    let mut reopened = NotesSession::new(real_store(&dir.path), Box::new(RealClock));
+    reopened
+        .open_hello(NotesKeys::synthetic_hello(), false)
+        .unwrap();
+    assert!(
+        reopened
+            .resolve_export_words(Some("backup"), None)
+            .unwrap()
+            .as_str()
+            == words.as_str()
+    );
+    let (config, data) = reopened.take_backup().unwrap().unwrap();
+    assert!(reopened.take_backup().unwrap().is_none());
+    assert!(data.backup.is_none());
+    let mut local = data.clone();
+    local.backup = Some(config.clone());
+    assert!(local.to_payload().unwrap()[..] == data.to_payload().unwrap()[..]);
+    config
+        .snapshot(&data, &CreateSettings::for_tests())
+        .unwrap();
+    let file = fs::read(
+        fs::read_dir(&folder.path)
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path(),
+    )
+    .unwrap();
+    assert!(matches!(
+        open_export_typed(&file, "wrong words").unwrap(),
+        ImportOutcome::WrongPassphrase
+    ));
+    let ImportOutcome::Opened(restored) = open_export_typed(&file, &words).unwrap() else {
+        panic!("Restore failed")
+    };
+    assert!(restored == data.notes);
+    let new = setup(&mut reopened, &folder);
+    assert!(matches!(
+        open_export_typed(&file, &new).unwrap(),
+        ImportOutcome::WrongPassphrase
+    ));
+    reopened
+        .configure_backup(
+            Action::Update {
+                enabled: false,
+                keep: Some(20),
+            },
+            None,
+        )
+        .unwrap();
+    reopened.lock();
+    reopened
+        .open_hello(NotesKeys::synthetic_hello(), false)
+        .unwrap();
+    assert!(reopened.take_backup().unwrap().is_none());
+    assert!(
+        reopened
+            .resolve_export_words(Some("backup"), None)
+            .unwrap()
+            .as_str()
+            == new.as_str()
+    );
+    reopened.configure_backup(Action::Forget, None).unwrap();
+    assert!(reopened.resolve_export_words(Some("backup"), None).is_err());
+}
+
+#[test]
+fn retention_only_prunes_verified_files_from_the_same_notebook() {
+    let dir = TempDir::new();
+    let folder = TempDir::new();
+    let mut notes = NotesSession::new(real_store(&dir.path), Box::new(RealClock));
+    notes
+        .enable_hello(NotesKeys::synthetic_hello(), true)
+        .unwrap();
+    setup(&mut notes, &folder);
+    notes.lock();
+    notes
+        .open_hello(NotesKeys::synthetic_hello(), false)
+        .unwrap();
+    let (mut config, data) = notes.take_backup().unwrap().unwrap();
+    let settings = CreateSettings::for_tests();
+    let files = || {
+        let mut list: Vec<_> = fs::read_dir(&folder.path)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        list.sort();
+        list
+    };
+    for _ in 0..3 {
+        config.snapshot(&data, &settings).unwrap();
+    }
+    let before = files();
+    assert_eq!(before.len(), 3);
+    fs::write(&before[0], b"unmanaged content").unwrap();
+    let manual = folder.path.join("manual.erxnote");
+    fs::copy(&before[1], &manual).unwrap();
+    config.keep = Some(2);
+    let mut unavailable = config.clone();
+    unavailable.folder = folder.path.join("missing");
+    assert_eq!(
+        unavailable.snapshot(&data, &settings),
+        Err(NotesError::BackupFolder)
+    );
+    assert!(before.iter().all(|p| p.exists()));
+    config.snapshot(&data, &settings).unwrap();
+    assert!(manual.exists() && before[0].exists() && before[2].exists());
+    assert!(!before[1].exists());
+    assert_eq!(files().len(), 4);
+    config.keep = Some(1);
+    config.snapshot(&data, &settings).unwrap();
+    assert_eq!(files().len(), 3);
+}

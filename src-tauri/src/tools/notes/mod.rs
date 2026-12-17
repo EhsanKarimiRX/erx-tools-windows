@@ -2,6 +2,7 @@
 
 // Items that are test-only carry their own `#[allow(dead_code)]`.
 
+pub mod backup;
 pub mod clipboard;
 pub mod clock;
 pub mod commands;
@@ -21,6 +22,8 @@ pub mod webprofile;
 pub mod window;
 pub mod windowgate;
 
+#[cfg(test)]
+mod backup_test;
 #[cfg(test)]
 mod clipboard_test;
 #[cfg(test)]

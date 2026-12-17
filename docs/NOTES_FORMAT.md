@@ -304,7 +304,9 @@ Keep the section 12 export format. Derive available modes in Rust from the noteb
 | Hello without a backup passphrase | Generate New Passphrase |
 | Hello with a configured backup passphrase | Generate New Passphrase, Use Backup Passphrase |
 
-For v0.5.8, require the user to create, save and confirm a dedicated backup passphrase before enabling Hello auto-backup. Protect it in a separate authenticated local record under a purpose-specific key available only after Hello unlock. Keep the words out of logs, exports and UI state after setup. Use the existing export KDF with fresh salt and keys per file. Verify each snapshot before pruning. If the credential is unavailable, report the failed backup and retain previous copies.
+Both protection modes require a generated and confirmed backup passphrase for automatic backups. The optional backup configuration lives inside the authenticated, encrypted local notebook payload. It includes the words, destination, retention policy, random owner identifier and independent retention MAC key. Portable exports omit this configuration. Older readers that reject unknown payload fields may be unable to open a configured local notebook.
+
+After unlock, write one portable snapshot using the export KDF with fresh salt and keys. Read it back, decrypt and compare the payload before pruning. Keep the latest 20 by default, another positive count, or all copies. Only prune files in the selected folder with a matching owner and a valid MAC over the sequence and file contents. Skip pruning on local fallback recovery.
 
 Turning automation off pauses snapshots. Keep the export choice until the credential is removed. Removal also disables automation. Rotation applies only to future files. Backup words unlock portable copies and confer no local Hello unlock rights.
 

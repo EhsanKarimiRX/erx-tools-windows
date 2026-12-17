@@ -1,4 +1,5 @@
 import { useProtection } from "./protection";
+import { backupAction } from "./api";
 /** Export protection dialog: asks how to protect an .erxnote file, collects
  * what is needed, runs the export and reports back.
  *
@@ -42,6 +43,14 @@ export default function ExportDialog({
   onCancel,
 }: ExportDialogProps) {
   const { hello } = useProtection();
+  const [hasBackup, setHasBackup] = useState(false);
+  useEffect(() => {
+    if (!hello) return;
+    void backupAction({ type: "read" }).then(
+      (view) => setHasBackup(Boolean(view?.configured)),
+      () => setHasBackup(false),
+    );
+  }, [hello]);
   const [stage, setStage] = useState<Stage>("choose");
   // The typed notebook words: state only, cleared before the export call.
   const [typed, setTyped] = useState("");
@@ -91,10 +100,10 @@ export default function ExportDialog({
     setStage("choose");
   }
 
-  async function runNew() {
+  async function runNew(mode: "new" | "backup" = "new") {
     setError(null);
     try {
-      const path = await run("new");
+      const path = await run(mode);
       onDone(path);
     } catch (problem) {
       if (isCode(problem, "not_unlocked")) {
@@ -105,7 +114,7 @@ export default function ExportDialog({
       // Rust has wiped the export words, so the user must generate and
       // retype new ones.
       setPanelKey((key) => key + 1);
-      setStage("new");
+      setStage(mode === "backup" ? "choose" : "new");
     }
   }
 
@@ -160,6 +169,15 @@ export default function ExportDialog({
             The file gets its own set of words. Nobody can recover the file
             if you lose them.
           </p>
+          {hello && hasBackup && (
+            <>
+              <button className="nw-button-secondary" onClick={() => {
+                setStage("busy");
+                void runNew("backup");
+              }}>Use Backup Passphrase</button>
+              <p className="nw-muted">Use the same words as your automatic backups.</p>
+            </>
+          )}
           <div className="nw-actions">
             <button
               type="button"

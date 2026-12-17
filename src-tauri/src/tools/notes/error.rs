@@ -3,6 +3,10 @@
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum NotesError {
+    #[error("Backup folder unavailable. Choose a writable folder or reconnect the drive.")]
+    BackupFolder,
+    #[error("Backup verified, but some older backups could not be removed.")]
+    BackupPrune,
     #[error("Windows Hello could not verify access. Check your PIN and TPM, then try again.")]
     HelloUnavailable,
     #[error("Windows Hello verification was cancelled.")]

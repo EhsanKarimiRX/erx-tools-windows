@@ -202,6 +202,8 @@ impl std::fmt::Display for NotesCommandError {
 impl From<NotesError> for NotesCommandError {
     fn from(error: NotesError) -> NotesCommandError {
         let code = match &error {
+            NotesError::BackupFolder => "backup_folder",
+            NotesError::BackupPrune => "backup_prune",
             NotesError::NotANotesFile => "not_a_notes_file",
             NotesError::UnsupportedVersion => "unsupported_version",
             NotesError::DamagedFile => "damaged_file",
@@ -253,12 +255,14 @@ pub enum ImportResult {
 
 /// The session behind the commands. `None` means Secure Notes is unavailable.
 pub struct NotesShared {
+    backup_job: Mutex<()>,
     session: Mutex<Option<NotesSession>>,
 }
 
 impl NotesShared {
     pub fn new(session: Option<NotesSession>) -> NotesShared {
         NotesShared {
+            backup_job: Mutex::new(()),
             session: Mutex::new(session),
         }
     }
@@ -476,6 +480,72 @@ pub fn notes_status(
     let has_tpm = super::hello::has_tpm();
     let notebook = with_session(&state.shared, |session| Ok(session.status()))?;
     Ok(WindowStatus { notebook, has_tpm })
+}
+
+#[tauri::command]
+pub async fn notes_backup(
+    window: tauri::Window,
+    state: State<'_, NotesState>,
+    action: super::backup::Action,
+) -> Result<Option<super::backup::BackupView>, NotesCommandError> {
+    use super::backup::Action::*;
+    check_window(&window)?;
+    let app = window.app_handle().clone();
+    let shared = state.shared();
+    let (generation, view) = with_session(&shared, |s| Ok((s.generation(), s.backup_view()?)))?;
+    if matches!(action, Read) {
+        return Ok(Some(view));
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        // Serialize publication, pruning and policy changes without blocking
+        // note editing or the lock timer while doing IO or deriving keys.
+        let _job = shared
+            .backup_job
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if matches!(action, Run) {
+            let job = with_session(&shared, |s| {
+                if generation != s.generation() {
+                    return Err(NotesError::NotUnlocked);
+                }
+                s.take_backup()
+            })?;
+            if let Some((config, data)) = job {
+                config.snapshot(&data, &production_settings()?)?;
+            }
+            return Ok(Some(view));
+        }
+        let folder =
+            if matches!(action, Folder) || (matches!(action, Setup { .. }) && !view.configured) {
+                let Some(path) = app
+                    .dialog()
+                    .file()
+                    .set_title("Choose an automatic backup folder")
+                    .blocking_pick_folder()
+                else {
+                    if matches!(action, Setup { .. }) {
+                        with_session(&shared, |s| {
+                            if s.generation() == generation {
+                                s.clear_export_words();
+                            }
+                            Ok(())
+                        })?;
+                    }
+                    return Ok(None);
+                };
+                Some(path.into_path().map_err(|_| NotesError::BackupFolder)?)
+            } else {
+                None
+            };
+        with_session(&shared, |s| {
+            if generation != s.generation() {
+                return Err(NotesError::NotUnlocked);
+            }
+            s.configure_backup(action, folder).map(Some)
+        })
+    })
+    .await
+    .map_err(|_| NotesCommandError::internal())?
 }
 
 #[tauri::command(async)]
