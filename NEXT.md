@@ -1,39 +1,41 @@
 # NEXT.md
 
-ERX Tools v0.5.5 is ready for publication. The next planned releases are v0.5.6 for Windows Hello, v0.5.7 for Secure Notes improvements, and v0.5.8 for backups and security.
-Test and commit each phase separately. Build a release after its planned phases are complete. Record completed work in the release notes and remove it from this roadmap.
+The [v0.5.6 release notes](docs/releases/v0.5.6.md) cover Windows Hello, Secure Notes performance, settings and encrypted automatic backups. Keep the clipboard security review and countdown UI work together in v0.5.7.
 
-## v0.5.6 — Windows Hello for Secure Notes
+Test and commit each phase separately. Record completed work in the release notes and remove it from this roadmap.
 
-### Phase 1: Protection design (documented in [Secure Notes format](docs/NOTES_FORMAT.md#15-windows-hello-unlock))
-Present these choices in order during setup. Explain that both use XChaCha20-Poly1305 with a 256-bit key for note content.
+## v0.5.7 — Clipboard security and passphrase handling
 
-1. **Windows Hello (Windows PIN)** — Use your PIN on this device. Anyone with this device and your PIN can open your notes. No notebook passphrase is required. If you lose access to Hello, recovery depends on a portable encrypted copy and its passphrase.
-2. **Passphrase only** — Choose this to keep notes independent of Windows sign-in. Enter your separate notebook passphrase each time. A long, random phrase makes guessing harder.
+### Phase 1: Test existing behavior before changing the UI
 
-### Phase 2: Enrollment and unlock
-- Implement the choices above and safe switching in Settings. Require fresh Windows verification with PIN support for every Hello unlock. Preserve existing passphrase notebooks until the user explicitly switches protection.
-- For Hello notebooks, show only **Generate New Passphrase** for encrypted `.erxnote` export until a backup passphrase exists. Keep both existing export choices for passphrase-only notebooks.
+Run the following matrix on Windows using disposable words and synthetic notes. Record the build, Windows version, enabled clipboard features and observed results for each path. Never record secrets in logs, test reports, screenshots or persistent fixtures.
 
-### Phase 3: Fallback and recovery tests
-- Verify restart, cancellation, interrupted mode changes, loss of Hello and recovery from a portable export. Test passphrase changes and access on systems without Hello or TPM. Verify Hello rejects notebook-passphrase export requests and that new export words open the file on another device.
+| Surface | Paths to exercise |
+| --- | --- |
+| Quantum Resistance Vault | Generate, replace or regenerate words, Copy words, confirm, encrypt, enter or paste a decryption passphrase, cancel and leave Vault |
+| Secure Notes | Create and confirm a notebook passphrase, unlock, copy note text and selections, switch tabs, lock manually and by timeout |
+| Secure Notes protection | Change passphrase, enter the current words, confirm new words, switch to or from Windows Hello, cancel |
+| Export and restore | Single-note and full-notebook encrypted exports, generated words, notebook or backup passphrase options, imports and restore prompts |
+| Automatic backups | Create, confirm, replace and remove backup words, pause backups and cancel setup |
 
-## v0.5.7 — Secure Notes loading and saving
+- Check Copy buttons, selection, Ctrl+C/X/V, keyboard alternatives, context menus and drag/drop. Verify Unicode, whitespace and invalid input, masking, spellcheck, autocomplete, error handling and clearing on cancel, lock and exit. Windows owns the Hello PIN prompt.
+- Inspect the Win32 history and cloud exclusion formats and their values. Test Win+V with history enabled. Verify sync separately on a second configured device using a harmless positive control. Record unavailable scenarios as pending.
+- Check immediate paste, expiry around 30 seconds, repeated copies, ownership after another app copies, and switching between Vault and Notes. Include replacement of words, completed operations, navigation, normal exit, sleep/resume, clipboard contention, timer startup failure and forced termination. Distinguish third-party clipboard managers from Windows history.
+- Run the real clipboard test only with disposable data. Compare the Rust cleanup result with each visible countdown. Document bypasses, failure cases and limits before making changes.
 
-### Phase 1: Faster notebook loading
-- Keep whole-notebook authentication and encryption unchanged. Continue sending full note bodies to the editor only when selected.
-- Verify immediate list loading, virtual scrolling, bounded previews and automatic backups with large notebooks. Compare UI rendering separately from reading and decrypting the local file.
+### Phase 2: Address security findings and repeat the matrix
 
-## v0.5.8 — Backups and security
+- Cover unprotected copy and cut paths without breaking passphrase entry or paste. Verify clipboard ownership before clearing and preserve newer copies from other apps or windows.
+- Check cleanup when leaving a sensitive flow, replacing words or completing an operation. Handle unavailable cleanup workers, retries and failures. Keep the 30-second baseline unless a separate change is approved.
+- Repeat affected security checks before moving to visual changes. Document residual exposure to local readers and abnormal termination.
 
-### Phase 1: Encrypted backup portability and automation
-- Export an encrypted backup on one Windows system, restore it with the correct passphrase on another, and verify that all note titles and contents survive. Fix any compatibility issue found.
-- Verify automatic backups in the Windows app after unlock, including an unavailable drive, keep-all mode and the default 20-copy limit. Check both Hello export choices, pausing, removing or rotating the backup passphrase and restoring older files.
-- Check that Secure Notes follows the app theme by default and remembers independent light and dark overrides after restart.
+### Phase 3: Unify clipboard feedback
 
-### Phase 2: Vault clipboard verification
-- Verify Vault's existing Windows cloud clipboard exclusion. Test Windows clipboard history and the 30-second clearing behavior again as part of the check.
+- Use Vault's complete blinking 30-second warning as the reference for passphrase copy feedback across the matrix. Audit ordinary note-copy feedback separately. Keep wording, placement, colors and countdown behavior consistent in all affected windows.
+- Tie status to actual Rust copy, expiry, replacement and cleanup results. Show retry or failure when appropriate. Avoid claiming a copy was cleared solely because a UI timer ended.
+- Test small and maximized windows, light and dark themes, keyboard access and reduced motion. Repeat security regressions after UI changes.
 
-## Later releases
+## Remaining device checks
 
-Plan the remaining v0.5 releases and v0.6.0 after v0.5.8.
+- Verify Secure Notes on hardware without TPM or Hello and restore a portable encrypted backup on a second Windows device. Check the default 20-copy limit and unavailable backup destinations on Windows.
+- Plan later v0.5 releases and v0.6.0 after v0.5.7.

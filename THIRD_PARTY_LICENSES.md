@@ -1,6 +1,6 @@
 # Third-party licenses for ERX Tools
 
-ERX Tools is MIT-licensed. It includes the following third-party components, each under its own license. Generated for version 0.5.3.
+ERX Tools is MIT-licensed. It includes the following third-party components, each under its own license. Generated for version 0.5.6.
 
 Windows components such as WebView2 and the HEIF/HEVC codecs are provided by Microsoft and are not part of this file.
 

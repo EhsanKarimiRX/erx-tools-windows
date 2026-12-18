@@ -1,7 +1,7 @@
 {
   "name": "erx-tools",
   "private": true,
-  "version": "0.5.5",
+  "version": "0.5.6",
   "description": "A small, offline toolbox for Windows.",
   "author": "EhsanKarimiRX",
   "license": "MIT",
