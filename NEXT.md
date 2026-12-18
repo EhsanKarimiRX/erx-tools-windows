@@ -20,9 +20,9 @@ Present these choices in order during setup. Explain that both use XChaCha20-Pol
 
 ## v0.5.7 — Secure Notes loading and saving
 
-### Phase 1: On-demand note content loading
-- On unlock, load the note list first and load each note's content when selected.
-- Test unlock speed with a large notebook.
+### Phase 1: Faster notebook loading
+- Keep whole-notebook authentication and encryption unchanged. Continue sending full note bodies to the editor only when selected.
+- Verify immediate list loading, virtual scrolling, bounded previews and automatic backups with large notebooks. Compare UI rendering separately from reading and decrypting the local file.
 
 ### Phase 2: Optional autosave
 - Let users turn off autosave and save manually.

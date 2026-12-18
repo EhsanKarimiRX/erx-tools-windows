@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { Pin, PinOff, Trash2 } from "lucide-react";
+import { flushSync } from "react-dom";
 import type { NoteListItem } from "./types";
 
 interface Props {
@@ -18,6 +19,29 @@ interface DropTarget {
 
 const PIN_HOLD_MS = 250;
 const CLICK_SLOP = 5;
+const OVERSCAN = 480;
+
+// Includes the 4px gap. Keep these in sync with .nw-windowed line heights.
+function listLayout(notes: NoteListItem[]) {
+  const offsets = [0];
+  let pins = 0;
+  for (const note of notes) {
+    offsets.push(offsets[offsets.length - 1] + (note.preview ? 80 : 60));
+    if (note.pinned) pins++;
+  }
+  return { offsets, pins };
+}
+
+function rowAt(offsets: number[], y: number) {
+  let lo = 0;
+  let hi = offsets.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (offsets[mid + 1] <= y) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
 
 export default function NoteList({ notes, selectedId, disabled, onOpen, onDelete, onPin }: Props) {
   const list = useRef<HTMLUListElement>(null);
@@ -25,6 +49,43 @@ export default function NoteList({ notes, selectedId, disabled, onOpen, onDelete
   const [context, setContext] = useState<{ note: NoteListItem; x: number; y: number } | null>(null);
   const cancelGesture = useRef<(() => void) | null>(null);
   const [drop, setDrop] = useState<DropTarget | null>(null);
+  const windowed = notes.length > 100;
+  const { offsets, pins } = useMemo(() => listLayout(notes), [notes]);
+  const [viewport, setViewport] = useState({ top: 0, height: 800 });
+  const [focused, setFocused] = useState<string | null>(null);
+  const [draggingPins, setDraggingPins] = useState(false);
+  const focusIndex = useMemo(
+    () => focused === null ? -1 : notes.findIndex(note => note.id === focused),
+    [focused, notes],
+  );
+
+  useLayoutEffect(() => {
+    if (!windowed) return;
+    const element = list.current!;
+    const measure = () => {
+      const top = element.scrollTop;
+      const height = element.clientHeight;
+      if (height) setViewport({ top, height });
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    element.addEventListener("scroll", measure);
+    measure();
+    return () => {
+      observer.disconnect();
+      element.removeEventListener("scroll", measure);
+    };
+  }, [windowed, notes]);
+
+  const top = Math.min(viewport.top, offsets[notes.length] - viewport.height);
+  const start = windowed && !draggingPins ? rowAt(offsets, top - OVERSCAN) : 0;
+  const visibleEnd = rowAt(offsets, top + viewport.height + OVERSCAN) + 1;
+  const end = windowed ? Math.min(notes.length, Math.max(draggingPins ? pins : 0, visibleEnd)) : notes.length;
+  // Keep focus mounted. Only materialize every pinned target during a drag.
+  const indices: number[] = [];
+  if (focusIndex >= 0 && focusIndex < start) indices.push(focusIndex);
+  for (let i = start; i < end; i++) indices.push(i);
+  if (focusIndex >= end) indices.push(focusIndex);
 
   useEffect(() => {
     if (disabled) {
@@ -94,7 +155,7 @@ export default function NoteList({ notes, selectedId, disabled, onOpen, onDelete
     let frame = 0;
     let timer = 0;
     let target: DropTarget | null = null;
-    const pins = container.querySelectorAll<HTMLElement>("[data-pin]");
+    let pins: NodeListOf<HTMLElement>;
 
     function update() {
       const bounds = container.getBoundingClientRect();
@@ -135,6 +196,8 @@ export default function NoteList({ notes, selectedId, disabled, onOpen, onDelete
 
     function lift() {
       dragging = true;
+      if (windowed) flushSync(() => setDraggingPins(true));
+      pins = container.querySelectorAll<HTMLElement>("[data-pin]");
       row.classList.add("nw-dragging");
       tick();
     }
@@ -159,6 +222,7 @@ export default function NoteList({ notes, selectedId, disabled, onOpen, onDelete
       row.classList.remove("nw-dragging");
       row.style.removeProperty("--drag-y");
       cancelGesture.current = null;
+      if (dragging) setDraggingPins(false);
       setDrop(null);
     }
 
@@ -196,13 +260,23 @@ export default function NoteList({ notes, selectedId, disabled, onOpen, onDelete
 
   return (
     <>
-      <ul className="nw-list" ref={list}>
-        {notes.map((note, index) => {
+      <ul className={windowed ? "nw-list nw-windowed" : "nw-list"} ref={list}>
+        {indices.map((index, positionInView) => {
+          const note = notes[index];
+          const previousEnd = positionInView ? offsets[indices[positionInView - 1] + 1] : 0;
           const label = note.title.trim() || "(untitled)";
           const position = drop?.id === note.id ? (drop.after ? "after" : "before") : undefined;
           return (
             <li
               key={note.id}
+              aria-posinset={index + 1}
+              aria-setsize={notes.length}
+              onFocus={() => setFocused(note.id)}
+              onBlur={() => setFocused(null)}
+              style={windowed ? {
+                marginTop: offsets[index] - previousEnd,
+                marginBottom: positionInView === indices.length - 1 ? offsets[notes.length] - offsets[index + 1] : 0,
+              } : undefined}
               data-pin={note.pinned ? note.id : undefined}
               data-drop={position}
               onPointerDown={(event) => beginGesture(event, note)}

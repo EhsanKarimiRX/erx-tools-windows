@@ -34,16 +34,33 @@ export default function NotesWindowApp() {
   const [usedBackup, setUsedBackup] = useState(false);
   const [backupError, setBackupError] = useState<string | null>(null);
   const opened = screen.kind === "notes" || screen.kind === "settings";
+  const pendingBackup = useRef<(() => void) | null>(null);
   useEffect(() => {
     if (!opened) return;
     let active = true;
     setBackupError(null);
-    void backupAction({ type: "run" }).catch((error) => {
-      if (active && !isCode(error, "not_unlocked")) {
-        setBackupError(toApiError(error).message);
-      }
+    // Give the initial list a paint opportunity before cloning the notebook.
+    // Hidden windows may never get an animation frame, so bound the wait.
+    function startBackup() {
+      if (!active || pendingBackup.current !== startBackup) return;
+      pendingBackup.current = null;
+      void backupAction({ type: "run" }).catch((error) => {
+        if (active && !isCode(error, "not_unlocked")) {
+          setBackupError(toApiError(error).message);
+        }
+      });
+    }
+    pendingBackup.current = startBackup;
+    const fallback = window.setTimeout(startBackup, 150);
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(startBackup);
     });
-    return () => { active = false; };
+    return () => {
+      active = false;
+      pendingBackup.current = null;
+      cancelAnimationFrame(frame);
+      window.clearTimeout(fallback);
+    };
   }, [opened]);
   const [lockError, setLockError] = useState<string | null>(null);
   const [locking, setLocking] = useState(false);
@@ -174,6 +191,8 @@ export default function NotesWindowApp() {
   }, [screen.kind]);
 
   async function handleLock(force: boolean, close: boolean) {
+    // On an immediate lock, dispatch now without making lock wait for disk IO.
+    pendingBackup.current?.();
     setLockError(null);
     setLocking(true);
     setCloseAfterLock(close);

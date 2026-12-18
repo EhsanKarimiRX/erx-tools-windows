@@ -314,22 +314,23 @@ impl NotesData {
         Ok(Zeroizing::new(bytes))
     }
 
-    /// Parses the version first, then the whole payload, then validates it.
+    /// Parse supported notebooks once. Probe the version separately only when
+    /// a newer schema cannot deserialize into the current model.
     pub fn from_payload(bytes: &[u8]) -> Result<NotesData, NotesError> {
         #[derive(Deserialize)]
         struct VersionProbe {
             version: u32,
         }
 
-        let probe: VersionProbe =
-            serde_json::from_slice(bytes).map_err(|_| NotesError::DataInvalid)?;
-        if probe.version == 0 {
-            return Err(NotesError::DataInvalid);
-        }
-        if probe.version > PAYLOAD_VERSION {
+        let data: NotesData = serde_json::from_slice(bytes).map_err(|_| {
+            match serde_json::from_slice::<VersionProbe>(bytes) {
+                Ok(probe) if probe.version > PAYLOAD_VERSION => NotesError::DataTooNew,
+                _ => NotesError::DataInvalid,
+            }
+        })?;
+        if data.version > PAYLOAD_VERSION {
             return Err(NotesError::DataTooNew);
         }
-        let data: NotesData = serde_json::from_slice(bytes).map_err(|_| NotesError::DataInvalid)?;
         data.validate()?;
         Ok(data)
     }
@@ -449,11 +450,13 @@ pub fn preview_line(body: &str, max_chars: usize) -> String {
         if trimmed.is_empty() {
             continue;
         }
-        let mut preview: String = trimmed.chars().take(max_chars).collect();
-        if trimmed.chars().count() > max_chars {
+        if let Some((end, _)) = trimmed.char_indices().nth(max_chars) {
+            let mut preview = String::with_capacity(end + 3);
+            preview.push_str(&trimmed[..end]);
             preview.push('\u{2026}');
+            return preview;
         }
-        return preview;
+        return trimmed.to_owned();
     }
     String::new()
 }

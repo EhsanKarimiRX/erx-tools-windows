@@ -112,13 +112,18 @@ export default function NotesScreen({ onDirty, onSaved, ref, transitioning, visi
     queryRef.current = query;
   }, [query]);
 
-  // List: load on mount and after every search change, debounced.
+  // Request the initial list immediately. Only typing needs a debounce.
+  const previousQuery = useRef(query);
   useEffect(() => {
     if (!visible) return;
     setLoadingList(true);
-    searchTimer.current = window.setTimeout(() => {
+    const typing = previousQuery.current !== query && query !== "";
+    previousQuery.current = query;
+    if (typing) {
+      searchTimer.current = window.setTimeout(() => void refreshList(query), SEARCH_DEBOUNCE_MS);
+    } else {
       void refreshList(query);
-    }, SEARCH_DEBOUNCE_MS);
+    }
     return () => {
       listSeq.current++;
       if (searchTimer.current !== null) window.clearTimeout(searchTimer.current);

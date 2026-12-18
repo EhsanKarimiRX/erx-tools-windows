@@ -8,6 +8,86 @@ use super::model::*;
 
 const ID_A: &str = "0123456789abcdef0123456789abcdef";
 
+#[test]
+#[ignore = "manual synthetic notes load benchmark"]
+fn benchmark_notes_load() {
+    use std::{hint::black_box, time::Instant};
+    for (count, size) in [(100, 10_000), (1000, 10_000), (5000, 6000), (10000, 6000)] {
+        let mut data = data_with_ids(count);
+        for note in &mut data.notes {
+            note.body = "x".repeat(size);
+        }
+        let bytes = data.to_payload().unwrap();
+        let mut times = Vec::new();
+        let mut previews = Vec::new();
+        for round in 0..6 {
+            let start = Instant::now();
+            let loaded = NotesData::from_payload(black_box(&bytes)).unwrap();
+            let elapsed = start.elapsed();
+            let start = Instant::now();
+            for note in &loaded.notes {
+                black_box(preview_line(&note.body, super::session::PREVIEW_MAX_CHARS));
+            }
+            if round > 0 {
+                previews.push(start.elapsed());
+                times.push(elapsed);
+            }
+        }
+        times.sort();
+        previews.sort();
+        println!(
+            "{count} notes, {} bytes, parse {:?}, preview {:?}",
+            bytes.len(),
+            times[2],
+            previews[2]
+        );
+    }
+}
+
+#[test]
+#[ignore = "manual encrypted notebook load benchmark after authentication"]
+fn benchmark_encrypted_list() {
+    use super::{
+        clock::RealClock,
+        crypto::NotesKeys,
+        session::NotesSession,
+        test_support::{TempDir, real_store},
+    };
+    use std::time::Instant;
+    for (count, size) in [(100, 10_000), (1000, 10_000), (5000, 6000), (10000, 6000)] {
+        let folder = TempDir::new();
+        let mut data = data_with_ids(count);
+        data.settings.preview = PreviewMode::FirstLine;
+        for note in &mut data.notes {
+            note.body = "x".repeat(size);
+        }
+        let store = real_store(&folder.path);
+        store
+            .replace_local_copies(&NotesKeys::synthetic_hello(), &data)
+            .unwrap();
+        drop(data);
+        let mut session = NotesSession::new(store, Box::new(RealClock));
+        let mut times = Vec::new();
+        for round in 0..6 {
+            let keys = NotesKeys::synthetic_hello();
+            let start = Instant::now();
+            session.open_hello(keys, false).unwrap();
+            let list = session.list("").unwrap();
+            let elapsed = start.elapsed();
+            assert_eq!(list.len(), count);
+            if round > 0 {
+                times.push(elapsed);
+            }
+            session.lock();
+        }
+        times.sort();
+        println!(
+            "{count} notes, read + decrypt + parse + list {:?}",
+            times[2]
+        );
+    }
+}
+
 fn note_with_id(id: &str) -> Note {
     Note::new(
         id.to_string(),

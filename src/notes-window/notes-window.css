@@ -609,6 +609,12 @@
   min-height: 0;
 }
 
+/* NoteList uses 56px rows plus an optional 20px preview and a 4px gap. */
+.nw-windowed > li { flex: none; }
+.nw-windowed .nw-list-title { line-height: 20px; }
+.nw-windowed .nw-list-preview { line-height: 18px; }
+.nw-windowed .nw-list-date { line-height: 16px; }
+
 .nw-pin-menu {
   position: fixed;
   z-index: 5;
