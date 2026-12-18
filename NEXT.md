@@ -4,7 +4,7 @@ The [v0.5.6 release notes](docs/releases/v0.5.6.md) cover Windows Hello, Secure 
 
 Test and commit each phase separately. Record completed work in the release notes and remove it from this roadmap.
 
-## v0.5.7 — Clipboard security and passphrase handling
+## v0.5.7 — Clipboard security, Secure Notes settings and Awake review
 
 ### Phase 1: Test existing behavior before changing the UI
 
@@ -34,6 +34,16 @@ Run the following matrix on Windows using disposable words and synthetic notes. 
 - Use Vault's complete blinking 30-second warning as the reference for passphrase copy feedback across the matrix. Audit ordinary note-copy feedback separately. Keep wording, placement, colors and countdown behavior consistent in all affected windows.
 - Tie status to actual Rust copy, expiry, replacement and cleanup results. Show retry or failure when appropriate. Avoid claiming a copy was cleared solely because a UI timer ended.
 - Test small and maximized windows, light and dark themes, keyboard access and reduced motion. Repeat security regressions after UI changes.
+
+### Phase 4: Match Backup history controls to Automatic backups
+
+- In Secure Notes settings, disable the Backup history selector, count and Apply action until Automatic backups is enabled. Keep setup and re-enabling accessible.
+- When paused, preserve the saved retention choice and show it as disabled. Restore editing immediately after successful activation. Check first setup, pause, resume and restart with both mouse and keyboard.
+
+### Phase 5: Review Awake in System Manager
+
+- Assess whether to improve or remove Awake. Compare the displayed state with actual Windows sleep and display behavior on battery and AC power.
+- Check activation, timer expiry, manual stop, sleep/resume and app exit. Verify that power requests are released and normal power behavior resumes. Record reproducible issues and recommend a decision before changing the feature.
 
 ## Remaining device checks
 
