@@ -17,7 +17,6 @@ use super::model::{
     Settings, default_title, preview_line,
 };
 use super::search::search_titles;
-use super::security::{self, Kind};
 use super::store::{LoadSource, NotesStore, SaveReport};
 use crate::tools::vault::passphrase::{
     NOTES_WORD_LIMITS, PassphraseError, PassphraseSession, normalize_passphrase, strength,
@@ -224,20 +223,6 @@ impl NotesSession {
         self.generation
     }
 
-    pub fn security_activity(
-        &self,
-        action: security::Action,
-    ) -> Result<security::View, NotesError> {
-        let open = self.unlocked.as_ref().ok_or(NotesError::NotUnlocked)?;
-        security::manage(self.store.dir(), &open.keys, action)
-    }
-
-    pub(super) fn hello_unavailable(&self, generation: u64) {
-        if self.generation == generation && self.unlocked.is_none() {
-            security::failed(self.store.dir(), &NotesError::HelloUnavailable);
-        }
-    }
-
     pub fn hello_file(&self, backup: bool) -> Result<Vec<u8>, NotesError> {
         self.store.hello_file(backup)
     }
@@ -252,7 +237,6 @@ impl NotesSession {
             }
             let data = NotesData::new_empty();
             self.store.replace_local_copies(&keys, &data)?;
-            let _ = security::remove(self.store.dir());
             self.install(keys, data, false);
         } else {
             let u = self.unlocked.as_mut().ok_or(NotesError::NotUnlocked)?;
@@ -264,7 +248,6 @@ impl NotesSession {
                 u.main_is_good = true;
             }
             self.store.replace_local_copies(&keys, &u.data)?;
-            let _ = security::changes(self.store.dir(), &u.keys, &keys, &[Kind::HelloEnabled]);
             u.keys = keys;
             u.dirty = false;
             u.save_failed = false;
@@ -557,7 +540,6 @@ impl NotesSession {
         }
         let data = NotesData::new_empty();
         let keys = self.store.create_new(&normalized, settings, &data)?;
-        let _ = security::remove(self.store.dir());
         self.install(keys, data, false);
         self.clear_words();
         Ok(())
@@ -588,15 +570,8 @@ impl NotesSession {
         }
         let normalized = normalize_passphrase(typed);
         validate_typed_words_with(normalized.as_str(), NOTES_WORD_LIMITS)
-            .map_err(|error| NotesError::Words(error.to_string()))
-            .inspect_err(|error| {
-                if !normalized.is_empty() {
-                    security::failed(self.store.dir(), error);
-                }
-            })?;
-        let loaded = self.store.load(normalized.as_str()).inspect_err(|error| {
-            security::failed(self.store.dir(), error);
-        })?;
+            .map_err(|error| NotesError::Words(error.to_string()))?;
+        let loaded = self.store.load(normalized.as_str())?;
         let used_backup = loaded.source == LoadSource::Backup;
         self.install(loaded.keys, loaded.data, used_backup);
         Ok(UnlockOutcome { used_backup })
@@ -706,17 +681,14 @@ impl NotesSession {
         use super::backup::Action::*;
         let open = self.unlocked.as_ref().ok_or(NotesError::NotUnlocked)?;
         let mut next = open.data.backup.clone();
-        let mut changes = Vec::new();
         match action {
             Setup { keep } => {
                 let words = self.take_export_words()?;
                 if let Some(config) = next.as_mut() {
-                    changes.push(Kind::BackupReplaced);
                     config.words.zeroize();
                     config.words = words.to_string();
                     config.keep = keep;
                 } else {
-                    changes.extend([Kind::BackupCreated, Kind::BackupsEnabled]);
                     next = Some(Config::new(
                         folder.ok_or(NotesError::BackupFolder)?,
                         keep,
@@ -726,13 +698,6 @@ impl NotesSession {
             }
             Update { enabled, keep } => {
                 let config = next.as_mut().ok_or(NotesError::DataInvalid)?;
-                if config.enabled != enabled {
-                    changes.push(if enabled {
-                        Kind::BackupsEnabled
-                    } else {
-                        Kind::BackupsDisabled
-                    });
-                }
                 config.enabled = enabled;
                 config.keep = keep;
             }
@@ -740,14 +705,7 @@ impl NotesSession {
                 next.as_mut().ok_or(NotesError::DataInvalid)?.folder =
                     folder.ok_or(NotesError::BackupFolder)?
             }
-            Forget => {
-                if let Some(config) = next.take() {
-                    if config.enabled {
-                        changes.push(Kind::BackupsDisabled)
-                    }
-                    changes.push(Kind::BackupRemoved);
-                }
-            }
+            Forget => next = None,
             _ => return Err(NotesError::DataInvalid),
         }
         if next.as_ref().is_some_and(|c| c.keep == Some(0)) {
@@ -766,7 +724,6 @@ impl NotesSession {
         open.dirty = false;
         open.save_failed = false;
         open.last_activity = self.clock.now();
-        let _ = security::changes(self.store.dir(), &open.keys, &open.keys, &changes);
         self.backup_view()
     }
 
@@ -1131,12 +1088,6 @@ impl NotesSession {
         };
         let unlocked = self.unlocked.as_mut().ok_or(NotesError::NotUnlocked)?;
         self.generation += 1;
-        let event = if unlocked.keys.hello_id().is_some() {
-            Kind::HelloDisabled
-        } else {
-            Kind::PassphraseChanged
-        };
-        let _ = security::changes(self.store.dir(), &unlocked.keys, &keys, &[event]);
         unlocked.keys = keys;
         unlocked.main_is_good = true;
         unlocked.dirty = false;

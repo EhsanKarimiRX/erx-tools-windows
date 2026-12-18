@@ -2,7 +2,6 @@ import { useProtection } from "../protection";
 import { ArrowLeft, Check, DatabaseBackup, Monitor, Moon, Palette, ShieldCheck, Sun } from "lucide-react";
 import { currentTheme, initialTheme, updateTheme, type NotesTheme } from "../appearance";
 import BackupSettings from "../BackupSettings";
-import SecurityActivity from "../SecurityActivity";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import GeneratedWords from "../GeneratedWords";
 import {
@@ -526,7 +525,6 @@ export default function SettingsScreen({ onBack, ref }: SettingsScreenProps) {
                     </div>
                   </section>
                 )}
-                <SecurityActivity disabled={working || enrolling || backupWorking || saving} />
               </section>
 
               <h3 className="nw-pref-title"><DatabaseBackup size={17} />Backups</h3>

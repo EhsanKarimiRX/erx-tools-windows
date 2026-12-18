@@ -6,7 +6,6 @@ import { isCode, toApiError } from "./errors";
 import CreateScreen from "./screens/CreateScreen";
 import NotesScreen, { type EditorHandle } from "./screens/NotesScreen";
 import SettingsScreen from "./screens/SettingsScreen";
-import SecurityActivity from "./SecurityActivity";
 import UnlockScreen from "./screens/UnlockScreen";
 import type { AutoLockedEvent, AutosaveEvent, SaveState } from "./types";
 
@@ -367,7 +366,6 @@ export default function NotesWindowApp() {
 
         {(onNotes || screen.kind === "settings") && (
           <>
-            {onNotes && <SecurityActivity banner disabled={locking} />}
             {backupError && (
               <div className="nw-banner" role="alert">
                 <p>Automatic backup — {backupError}</p>

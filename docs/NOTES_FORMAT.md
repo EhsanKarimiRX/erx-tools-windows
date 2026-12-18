@@ -311,13 +311,3 @@ After unlock, write one portable snapshot using the export KDF with fresh salt a
 Turning automation off pauses snapshots. Keep the export choice until the credential is removed. Removal also disables automation. Rotation applies only to future files. Backup words unlock portable copies and confer no local Hello unlock rights.
 
 Run the ignored hardware_round_trip test on a configured device and check that Windows prompts twice. See [Windows Hello](https://learn.microsoft.com/en-us/windows/security/identity-protection/windows-hello) and [key attestation](https://learn.microsoft.com/en-us/windows/uwp/security/microsoft-passport).
-
-## 16. Local security activity
-
-Recording is off by default. Enabling it creates `security-activity.dat` in the local notebook directory. The file is separate from the notebook, its recovery copy and portable exports. Only the unlocked Notes window may read, clear or change this setting. Clear keeps recording enabled. Disabling deletes the file after confirmation.
-
-The Windows account protects the journal with user-scoped DPAPI. This allows recording a rejected unlock request while the notebook is locked. Only a timestamp, event category and unread flag are recorded for attempts. A passphrase rejection may also indicate a damaged header. A Windows Hello provider error is shown separately and does not count as a wrong PIN. The app cannot see individual PIN entries. Cancellations, successful unlocks and import attempts are excluded.
-
-The category of each completed protection or backup change is also sealed with XChaCha20-Poly1305 using a random nonce and the timestamp as associated data. A separate HKDF label derives the activity key from the current notebook body key. The journal stores a digest of that derived key for binding. Successful protection changes re-encrypt these entries under the new key. Neither credentials nor note content nor backup locations are stored in the journal.
-
-Keep the most recent 50 entries. Remove entries aged 30 days or more on the next journal access. This is a best-effort local record. It cannot detect offline attempts, local deletion or rollback. A failed journal write never blocks a notebook operation from succeeding. If a protection change succeeds but the journal cannot be re-keyed, reset the unreadable journal in Settings. Deletion does not erase filesystem snapshots or guarantee physical erasure.
