@@ -439,7 +439,7 @@ fn c13_source_scan_lib_and_commands() {
             .count(),
         1
     );
-    assert_eq!(commands.matches("#[tauri::command").count(), 33);
+    assert_eq!(commands.matches("#[tauri::command").count(), 34);
 }
 
 /// Opens the clipboard for reading, with the same retry as the module.

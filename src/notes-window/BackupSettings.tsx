@@ -15,6 +15,7 @@ export default function BackupSettings({ busy, setBusy }: Props) {
   const [all, setAll] = useState(false);
   const [count, setCount] = useState("20");
   const [wordsOpen, setWordsOpen] = useState(false);
+  const [replace, setReplace] = useState(false);
   const [forget, setForget] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -117,7 +118,12 @@ export default function BackupSettings({ busy, setBusy }: Props) {
                 : "Create a reusable passphrase, then choose a folder. Keep the words somewhere safe outside this device."}</p>
             </div>
             <button className={view.configured ? "nw-button-secondary" : "nw-button-primary"}
-              disabled={busy || invalid || (view.configured && !!dirty)} onClick={() => { setError(""); setMessage(""); setWordsOpen(true); }}>
+              disabled={busy || invalid || (view.configured && !!dirty)} onClick={() => {
+                setError("");
+                setMessage("");
+                if (view.configured) setReplace(true);
+                else setWordsOpen(true);
+              }}>
               {view.configured ? <RefreshCw size={16} /> : <KeyRound size={16} />}
               {view.configured ? "Replace passphrase" : "Set up backups"}
             </button>
@@ -138,6 +144,21 @@ export default function BackupSettings({ busy, setBusy }: Props) {
       )}
       {error && <p className="nw-error" role="alert">{error}</p>}
       {message && <p className="nw-status" role="status">{message}</p>}
+      {replace && (
+        <NotesDialog titleId="nw-replace-title" onKeyDown={e => {
+          if (e.key === "Escape") setReplace(false);
+        }}>
+          <h2 id="nw-replace-title">Keep your previous backup passphrase</h2>
+          <p>Existing backups still need the words used to create them. Store those words somewhere safe before continuing. Secure Notes cannot show them again.</p>
+          <div className="nw-settings-actions">
+            <button className="nw-button-secondary" onClick={() => setReplace(false)}>Cancel</button>
+            <button className="nw-button-primary" onClick={() => {
+              setReplace(false);
+              setWordsOpen(true);
+            }}>I’ve saved the words</button>
+          </div>
+        </NotesDialog>
+      )}
       {wordsOpen && (
         <NotesDialog titleId="nw-word-title" onKeyDown={() => {}}>
           <WordsPanel backup onCancel={() => setWordsOpen(false)}

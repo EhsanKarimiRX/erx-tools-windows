@@ -31,10 +31,9 @@ Present these choices in order during setup. Explain that both use XChaCha20-Pol
 - Verify automatic backups in the Windows app after unlock, including an unavailable drive, keep-all mode and the default 20-copy limit. Check both Hello export choices, pausing, removing or rotating the backup passphrase and restoring older files.
 - Check that Secure Notes follows the app theme by default and remembers independent light and dark overrides after restart.
 
-### Phase 2: Secure Notes security history
-- Add an independent Settings toggle for failed unlock reports. Show the local date and time in the unlocked notebook's settings. Store only event metadata and use a fixed mask such as `******` in the report.
-- Add a separate opt-in setting for passphrase change history. Encrypt saved entries under the current notebook protection, require the current passphrase before allowing the user to reveal a previous one, and let the user clear the history.
-- Keep previous passphrases available for deliberate viewing in Settings only. Unlock, import, restore, and encryption must never consult the history.
+### Phase 2: Secure Notes security activity
+- Verify the single opt-in Security activity switch, local timestamps, filters, unread notices and deletion. Confirm a fresh installation starts with recording off.
+- Verify the 50-event and 30-day limits and test protection changes, backup changes and cancelled Hello requests. Record event metadata only. Keep activity out of exports and automatic backups.
 
 ### Phase 3: Vault clipboard verification
 - Verify Vault's existing Windows cloud clipboard exclusion. Test Windows clipboard history and the 30-second clearing behavior again as part of the check.

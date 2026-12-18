@@ -114,6 +114,7 @@ pub fn run() {
             // Secure Notes: words flows, note operations, lock and save.
             tools::notes::commands::notes_status,
             tools::notes::commands::notes_backup,
+            tools::notes::commands::notes_security_activity,
             tools::notes::commands::notes_generate_words,
             tools::notes::commands::notes_refresh_word,
             tools::notes::commands::notes_confirm_words_saved,

@@ -80,6 +80,14 @@ impl std::fmt::Debug for NotesKeys {
 }
 
 impl NotesKeys {
+    pub(super) fn activity_key(&self) -> Result<Zeroizing<[u8; KEY_LEN]>, NotesError> {
+        hkdf_key(
+            self.body_key.as_slice(),
+            b"ERX Notes local activity v1",
+            &[0; UUID_LEN],
+        )
+    }
+
     pub fn hello_id(&self) -> Option<[u8; 16]> {
         self.wrapped
             .as_ref()
@@ -240,7 +248,7 @@ fn fill_random(buffer: &mut [u8]) -> Result<(), NotesError> {
 }
 
 /// Builds the cipher and wipes the temporary key array.
-fn build_cipher(key: &[u8; KEY_LEN]) -> Cipher {
+pub(super) fn build_cipher(key: &[u8; KEY_LEN]) -> Cipher {
     let mut array = chacha20poly1305::Key::default();
     for (target, source) in array.iter_mut().zip(key.iter()) {
         *target = *source;

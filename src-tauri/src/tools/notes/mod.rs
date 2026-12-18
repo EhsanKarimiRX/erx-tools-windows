@@ -16,6 +16,7 @@ pub mod instance;
 pub mod model;
 pub mod openflow;
 pub mod search;
+pub mod security;
 pub mod session;
 pub mod store;
 pub mod webprofile;

@@ -108,6 +108,14 @@ pub async fn notes_hello(
         }
         let (keys, backup) = read_hello(&shared, generation, |file| {
             NotesKeys::from_hello(file, hwnd)
+        })
+        .inspect_err(|error| {
+            if action == Unlock
+                && error.code == "hello_unavailable"
+                && let Some(session) = lock_shared(&shared).as_ref()
+            {
+                session.hello_unavailable(generation);
+            }
         })?;
         if action == Disable {
             let settings = production_settings()?;
@@ -704,6 +712,16 @@ pub fn notes_save_now(
         session.save_now()?;
         Ok(())
     })
+}
+
+#[tauri::command(async)]
+pub fn notes_security_activity(
+    window: tauri::Window,
+    state: State<'_, NotesState>,
+    action: super::security::Action,
+) -> Result<super::security::View, NotesCommandError> {
+    check_window(&window)?;
+    with_session(&state.shared, |session| session.security_activity(action))
 }
 
 #[tauri::command(async)]
