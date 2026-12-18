@@ -64,7 +64,7 @@ export default function BackupSettings({ busy, setBusy }: Props) {
     <section className="nw-pref-group" aria-labelledby="nw-automatic">
       <div className="nw-pref-row">
         <div>
-          <h3 id="nw-automatic">Automatic backups</h3>
+          <h4 id="nw-automatic">Automatic backups</h4>
           <p>Save a verified, encrypted copy after each unlock.</p>
         </div>
         {view?.configured && (
