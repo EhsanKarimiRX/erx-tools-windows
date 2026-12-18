@@ -6,8 +6,6 @@ import {
   Download,
   Plus,
   Redo2,
-  Save,
-  Trash2,
   Undo2,
   X,
 } from "lucide-react";
@@ -55,16 +53,23 @@ interface NoteTab {
   index: number;
 }
 
+export interface EditorHandle {
+  flush: () => Promise<boolean>;
+  retry: () => Promise<void>;
+  hasPendingEdit: () => boolean;
+}
+
 interface NotesScreenProps {
   visible: boolean;
   /** Called on every editor change so the shell can show "Saving...". */
   onDirty: () => void;
   onSaved: () => void;
-  ref: Ref<{ flush: () => Promise<boolean> }>;
+  onSaveFailed: () => void;
+  ref: Ref<EditorHandle>;
   transitioning: boolean;
 }
 
-export default function NotesScreen({ onDirty, onSaved, ref, transitioning, visible }: NotesScreenProps) {
+export default function NotesScreen({ onDirty, onSaved, onSaveFailed, ref, transitioning, visible }: NotesScreenProps) {
   const [notes, setNotes] = useState<NoteListItem[]>([]);
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -79,7 +84,6 @@ export default function NotesScreen({ onDirty, onSaved, ref, transitioning, visi
   const [loadingNote, setLoadingNote] = useState(false);
   const [actionWorking, setWorking] = useState(false);
   const working = actionWorking || transitioning || !visible;
-  const [saveWorking, setSaveWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copiedUntil, setCopiedUntil] = useState<number | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
@@ -184,7 +188,11 @@ export default function NotesScreen({ onDirty, onSaved, ref, transitioning, visi
     }
   }, [working]);
 
-  useImperativeHandle(ref, () => ({ flush: flushPending }));
+  useImperativeHandle(ref, () => ({
+    flush: flushPending,
+    retry: retrySave,
+    hasPendingEdit: () => pendingRef.current !== null || flushing.current !== null,
+  }));
 
   // The shell explicitly flushes before switching screens, locking or closing.
   useEffect(() => {
@@ -269,7 +277,6 @@ export default function NotesScreen({ onDirty, onSaved, ref, transitioning, visi
     if (flushing.current !== null) return flushing.current;
     if (pendingRef.current === null) return true;
     const drain = async () => {
-      setSaveWorking(true);
       try {
         while (pendingRef.current !== null) {
           const pending = pendingRef.current;
@@ -278,6 +285,7 @@ export default function NotesScreen({ onDirty, onSaved, ref, transitioning, visi
             await updateNote(pending.id, pending.title, pending.body, pending.styles ?? []);
           } catch (updateError) {
             pendingRef.current ??= pending;
+            onSaveFailed();
             setError(toApiError(updateError).message);
             return false;
           }
@@ -285,7 +293,6 @@ export default function NotesScreen({ onDirty, onSaved, ref, transitioning, visi
         void refreshList(queryRef.current);
         return true;
       } finally {
-        setSaveWorking(false);
         flushing.current = null;
       }
     };
@@ -388,8 +395,7 @@ export default function NotesScreen({ onDirty, onSaved, ref, transitioning, visi
         void refreshList(queryRef.current);
       } else {
         // Keep the tab and its history available for retry on a failed save.
-        await saveNow();
-        onSaved();
+        await persistChanges();
       }
       const index = tabs.findIndex((tab) => tab.id === id);
       if (index < 0) return;
@@ -424,15 +430,22 @@ export default function NotesScreen({ onDirty, onSaved, ref, transitioning, visi
     }
   }
 
-  async function handleSaveNow() {
-    if (working) return;
+  async function persistChanges() {
+    try {
+      await saveNow();
+      onSaved();
+    } catch (problem) {
+      onSaveFailed();
+      throw problem;
+    }
+  }
+
+  async function retrySave() {
+    if (working || loadingNote) return;
     setWorking(true);
     setError(null);
     try {
-      const flushed = await flushPending();
-      if (!flushed) return;
-      await saveNow();
-      onSaved();
+      if (await flushPending()) await persistChanges();
     } catch (saveError) {
       setError(toApiError(saveError).message);
     } finally {
@@ -609,130 +622,114 @@ export default function NotesScreen({ onDirty, onSaved, ref, transitioning, visi
               onChange={(text, formatting) => recordHistory(title, text, formatting)}
               renderActions={(wordToolbar, paragraphToolbar) => (
                 <div className="nw-editor-actions">
-                  <button
-                    type="button"
-                    className="nw-button-primary"
-                    onClick={() => void handleSaveNow()}
-                    disabled={working || loadingNote}
-                  >
-                    <Save size={14} aria-hidden="true" />
-                    {saveWorking ? "Saving..." : "Save now"}
-                  </button>
                   <div className="nw-editor-toolbars">
                     {wordToolbar}
                     {paragraphToolbar}
                   </div>
-                  <div
-                    className="nw-toolbar-group"
-                    role="group"
-                    aria-label="Editing"
-                  >
-                    <button
-                      type="button"
-                      className="nw-toolbar-btn"
-                      onClick={handleUndo}
-                      disabled={historyIndex === 0 || working || loadingNote}
-                      title="Undo"
-                      aria-label="Undo"
+                  <div className="nw-editor-commands">
+                    <div
+                      className="nw-toolbar-group"
+                      role="group"
+                      aria-label="Editing"
                     >
-                      <Undo2 size={16} aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      className="nw-toolbar-btn"
-                      onClick={handleRedo}
-                      disabled={
-                        historyIndex >= history.length - 1 ||
-                        working ||
-                        loadingNote
-                      }
-                      title="Redo"
-                      aria-label="Redo"
-                    >
-                      <Redo2 size={16} aria-hidden="true" />
-                    </button>
-                    <span className="nw-popup-anchor">
                       <button
                         type="button"
                         className="nw-toolbar-btn"
-                        onClick={() => void handleCopy()}
-                        disabled={!canCopy || working || loadingNote}
-                        title="Copy note text"
-                        aria-label="Copy note text"
+                        onClick={handleUndo}
+                        disabled={historyIndex === 0 || working || loadingNote}
+                        title="Undo"
+                        aria-label="Undo"
                       >
-                        <Copy size={16} aria-hidden="true" />
+                        <Undo2 size={16} aria-hidden="true" />
                       </button>
-                      {copiedUntil !== null && (
-                        <span
-                          className="nw-popup"
-                          role="status"
-                          aria-live="polite"
+                      <button
+                        type="button"
+                        className="nw-toolbar-btn"
+                        onClick={handleRedo}
+                        disabled={
+                          historyIndex >= history.length - 1 ||
+                          working ||
+                          loadingNote
+                        }
+                        title="Redo"
+                        aria-label="Redo"
+                      >
+                        <Redo2 size={16} aria-hidden="true" />
+                      </button>
+                      <span className="nw-popup-anchor">
+                        <button
+                          type="button"
+                          className="nw-toolbar-btn"
+                          onClick={() => void handleCopy()}
+                          disabled={!canCopy || working || loadingNote}
+                          title="Copy note text"
+                          aria-label="Copy note text"
                         >
-                          Copied.
+                          <Copy size={16} aria-hidden="true" />
+                        </button>
+                        {copiedUntil !== null && (
+                          <span
+                            className="nw-popup"
+                            role="status"
+                            aria-live="polite"
+                          >
+                            Copied.
+                          </span>
+                        )}
+                      </span>
+                    </div>
+                    <div
+                      className="nw-export"
+                      ref={exportRef}
+                      onKeyDown={(event) => {
+                        if (event.key === "Escape" && exportOpen) {
+                          setExportOpen(false);
+                        }
+                      }}
+                    >
+                      <button
+                        type="button"
+                        className="nw-button-secondary"
+                        ref={exportButtonRef}
+                        onClick={() => setExportOpen((open) => !open)}
+                        disabled={selectedId === null || working || loadingNote}
+                        aria-expanded={exportOpen}
+                      >
+                        <Download size={14} aria-hidden="true" />
+                        Export
+                      </button>
+                      {exportOpen && (
+                        <div className="nw-export-menu">
+                          <button
+                            type="button"
+                            className="nw-export-option"
+                            onClick={() => void handleExport("txt")}
+                          >
+                            Text (.txt)
+                          </button>
+                          <button
+                            type="button"
+                            className="nw-export-option"
+                            onClick={() => void handleExport("md")}
+                          >
+                            Markdown (.md)
+                          </button>
+                          <button
+                            type="button"
+                            className="nw-export-option"
+                            onClick={() => void handleExport("erxnote")}
+                          >
+                            Encrypted (.erxnote)
+                          </button>
+                        </div>
+                      )}
+                      {exportMessage !== null && (
+                        <span className="nw-popup" role="status" aria-live="polite">
+                          {exportMessage}
                         </span>
                       )}
-                    </span>
+                    </div>
                   </div>
-                  <div
-                    className="nw-export"
-                    ref={exportRef}
-                    onKeyDown={(event) => {
-                      if (event.key === "Escape" && exportOpen) {
-                        setExportOpen(false);
-                      }
-                    }}
-                  >
-                    <button
-                      type="button"
-                      className="nw-button-secondary"
-                      ref={exportButtonRef}
-                      onClick={() => setExportOpen((open) => !open)}
-                      disabled={selectedId === null || working || loadingNote}
-                      aria-expanded={exportOpen}
-                    >
-                      <Download size={14} aria-hidden="true" />
-                      Export
-                    </button>
-                    {exportOpen && (
-                      <div className="nw-export-menu">
-                        <button
-                          type="button"
-                          className="nw-export-option"
-                          onClick={() => void handleExport("txt")}
-                        >
-                          Text (.txt)
-                        </button>
-                        <button
-                          type="button"
-                          className="nw-export-option"
-                          onClick={() => void handleExport("md")}
-                        >
-                          Markdown (.md)
-                        </button>
-                        <button
-                          type="button"
-                          className="nw-export-option"
-                          onClick={() => void handleExport("erxnote")}
-                        >
-                          Encrypted (.erxnote)
-                        </button>
-                      </div>
-                    )}
-                    {exportMessage !== null && (
-                      <span className="nw-popup" role="status" aria-live="polite">
-                        {exportMessage}
-                      </span>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    className="nw-button-danger"
-                    onClick={() => void closeTab(active.id, true)}
-                    disabled={working || loadingNote}
-                  >
-                    <Trash2 size={14} aria-hidden="true" />
-                    Delete
-                  </button>
                 </div>
               )}
             />

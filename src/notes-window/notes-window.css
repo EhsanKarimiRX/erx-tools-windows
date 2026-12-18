@@ -46,6 +46,11 @@
   color: var(--error);
 }
 
+.nw-header-actions .nw-retry {
+  padding-inline: 10px;
+  font-weight: 600;
+}
+
 /* ---------- Body ---------- */
 
 .nw-body {
@@ -1033,20 +1038,30 @@
 
 .nw-editor-actions {
   flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  --tool-gap: clamp(8px, 1.2cqi, 14px);
 }
 
-.nw-editor-toolbars {
+.nw-editor-actions, .nw-editor-toolbars, .nw-editor-commands {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  margin-inline: auto;
   max-width: 100%;
-  gap: 8px;
+  gap: var(--tool-gap);
+}
+
+.nw-editor-toolbars, .nw-editor-commands {
+  flex: 0 0 auto;
+}
+
+.nw-editor-actions .nw-export > button {
+  min-height: 38px;
+  background: var(--bg);
+  border-color: var(--border);
+}
+
+.nw-editor-actions .nw-export > button:hover:enabled {
+  background: var(--surface-hover);
 }
 
 /* Icon cluster: undo, redo and copy share one bordered box. */
@@ -1090,38 +1105,41 @@
 
 @media (max-width: 680px), (max-height: 480px) {
   .nw-body { padding: 8px; }
-  .nw-header { padding: 8px 12px; }
-  .nw-header-actions { gap: 5px; }
+  .nw-header { padding: 8px 12px; flex-wrap: wrap; gap: 6px; }
+  .nw-header-actions { gap: 5px; margin-inline-start: auto; }
   .nw-list-pane, .nw-editor-pane { padding: 8px; }
   .nw-add { top: 9px; right: calc((100% - var(--list-width)) / 2 + 9px); }
   .has-tabs .nw-add { right: 9px; }
-  .nw-editor-actions { gap: 4px; }
-  .nw-editor-toolbars { gap: 6px; }
-  .nw-editor-actions > button, .nw-export > button { padding: 6px 8px; }
+  .nw-header-actions .nw-button-secondary { padding-inline: 8px; }
   .nw-editor-actions button > svg { flex-shrink: 0; }
   .nw-edit-fields, .nw-editor-pane { gap: 4px; }
 }
 
 @media (max-height: 430px) {
+  .nw-editor-pane > .nw-error { margin: 0; font-size: 12px; line-height: 16px; }
+  .nw-header { padding-block: 5px; }
+  .nw-header-actions .nw-button-secondary { padding-block: 5px; }
   .nw-editor-title { padding: 2px 0; font-size: 16px; }
-  .nw-editor-body { padding: 2px 0; min-height: 44px; }
-  .nw-editor-toolbars .nw-toolbar-btn { min-height: 28px; padding: 4px; }
+  .nw-editor-body { padding: 2px 0; min-height: 36px; }
+  .nw-editor-actions .nw-toolbar-btn { min-height: 28px; padding-block: 4px; }
+  .nw-editor-actions .nw-export > button { min-height: 34px; padding-block: 4px; }
 }
 
-@container (max-width: 1100px) {
-  .nw-editor-actions, .nw-editor-toolbars { gap: 5px; }
-  .nw-editor-actions .nw-toolbar-btn { min-width: 26px; padding: 4px; }
-  .nw-editor-actions > button, .nw-export > button { padding-inline: 8px; }
+/* Keep the two pairs centered independently when a single row won't fit. */
+@container (max-width: 750px) {
+  .nw-editor-actions { --tool-gap: 6px; }
+  .nw-editor-actions .nw-toolbar-btn { min-width: 28px; padding-inline: 5px; }
+  .nw-editor-actions .nw-export > button { padding-inline: 10px; }
   .nw-format { gap: 1px; }
 }
 
-@container (max-width: 810px) {
-  .nw-editor-toolbars {
-    order: -1;
-    flex-basis: 100%;
-  }
+@container (max-width: 650px) {
+  .nw-editor-toolbars, .nw-editor-commands { flex-basis: 100%; }
+}
 
-  .nw-editor-actions > .nw-button-primary { margin-right: auto; }
+@container (max-width: 430px) {
+  .nw-editor-actions { --tool-gap: 4px; }
+  .nw-editor-toolbars { flex-direction: column; }
 }
 
 /* ---------- Settings and change passphrase ---------- */
@@ -1270,7 +1288,7 @@
   position: absolute;
   bottom: calc(100% + 4px);
   top: auto;
-  left: 0;
+  right: 0;
   z-index: 10;
   display: flex;
   flex-direction: column;

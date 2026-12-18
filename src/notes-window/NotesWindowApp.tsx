@@ -4,7 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { backupAction, closeWindow, lockNotes, notesActivity, notesStatus } from "./api";
 import { isCode, toApiError } from "./errors";
 import CreateScreen from "./screens/CreateScreen";
-import NotesScreen from "./screens/NotesScreen";
+import NotesScreen, { type EditorHandle } from "./screens/NotesScreen";
 import SettingsScreen from "./screens/SettingsScreen";
 import UnlockScreen from "./screens/UnlockScreen";
 import type { AutoLockedEvent, AutosaveEvent, SaveState } from "./types";
@@ -23,7 +23,7 @@ const ACTIVITY_THROTTLE_MS = 1_000;
 function saveLabel(state: SaveState): string {
   if (state === "saved") return "Saved";
   if (state === "pending") return "Saving...";
-  return "Not saved - will retry";
+  return "Save failed";
 }
 
 export default function NotesWindowApp() {
@@ -31,6 +31,7 @@ export default function NotesWindowApp() {
   const [hello, setHello] = useState(false);
   const [screen, setScreen] = useState<Screen>({ kind: "loading" });
   const [saveIndicator, setSaveIndicator] = useState<SaveState>("saved");
+  const [retrying, setRetrying] = useState(false);
   const [usedBackup, setUsedBackup] = useState(false);
   const [backupError, setBackupError] = useState<string | null>(null);
   const opened = screen.kind === "notes" || screen.kind === "settings";
@@ -68,7 +69,7 @@ export default function NotesWindowApp() {
   const [closeAfterLock, setCloseAfterLock] = useState(false);
   const [statusAttempt, setStatusAttempt] = useState(0);
   const lastActivity = useRef(0);
-  const editor = useRef<{ flush: () => Promise<boolean> }>(null);
+  const editor = useRef<EditorHandle>(null);
   const settings = useRef<{ flush: () => Promise<boolean> }>(null);
 
   useEffect(() => {
@@ -137,6 +138,8 @@ export default function NotesWindowApp() {
       const stopAutosave = await listen<AutosaveEvent>(
         "notes://autosave",
         (event) => {
+          // An earlier autosave cannot confirm edits still waiting in the editor.
+          if (event.payload.ok && editor.current?.hasPendingEdit()) return;
           setSaveIndicator(event.payload.ok ? "saved" : "failed");
         },
       );
@@ -256,9 +259,22 @@ export default function NotesWindowApp() {
         <h1 className="nw-title">Secure Notes</h1>
         {onNotes && (
           <div className="nw-header-actions">
-            <span className={`nw-save nw-save-${saveIndicator}`}>
+            <span role="status" className={`nw-save nw-save-${saveIndicator}`}>
               {saveLabel(saveIndicator)}
             </span>
+            {saveIndicator === "failed" && (
+              <button type="button" className="nw-button-secondary nw-retry"
+                disabled={locking || retrying} onClick={async () => {
+                  setRetrying(true);
+                  try {
+                    await editor.current?.retry();
+                  } finally {
+                    setRetrying(false);
+                  }
+                }}>
+                Retry
+              </button>
+            )}
             <button
               type="button"
               className="nw-button-secondary"
@@ -377,6 +393,7 @@ export default function NotesWindowApp() {
               transitioning={locking}
               onDirty={() => setSaveIndicator("pending")}
               onSaved={() => setSaveIndicator("saved")}
+              onSaveFailed={() => setSaveIndicator("failed")}
             />
           </>
         )}

@@ -24,11 +24,6 @@ Present these choices in order during setup. Explain that both use XChaCha20-Pol
 - Keep whole-notebook authentication and encryption unchanged. Continue sending full note bodies to the editor only when selected.
 - Verify immediate list loading, virtual scrolling, bounded previews and automatic backups with large notebooks. Compare UI rendering separately from reading and decrypting the local file.
 
-### Phase 2: Optional autosave
-- Let users turn off autosave and save manually.
-- Preserve each note's unsaved edits and undo/redo history when switching between notes.
-- Warn about unsaved changes when exiting the app.
-
 ## v0.5.8 — Backups and security
 
 ### Phase 1: Encrypted backup portability and automation
