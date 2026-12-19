@@ -6,26 +6,9 @@ Test and commit each phase separately. Record completed work in the release note
 
 ## v0.5.7 — Clipboard security, Secure Notes settings and Awake review
 
-### Phase 1: Test existing behavior before changing the UI
+### Remaining clipboard verification
 
-Run the following matrix on Windows using disposable words and synthetic notes. Record the build, Windows version, enabled clipboard features and observed results for each path. Never record secrets in logs, test reports, screenshots or persistent fixtures.
-
-| Surface | Paths to exercise |
-| --- | --- |
-| Quantum Resistance Vault | Generate, replace or regenerate words, Copy words, confirm, encrypt, enter or paste a decryption passphrase, cancel and leave Vault |
-| Secure Notes | Create and confirm a notebook passphrase, unlock, copy note text and selections, switch tabs, lock manually and by timeout |
-| Secure Notes protection | Change passphrase, enter the current words, confirm new words, switch to or from Windows Hello, cancel |
-| Export and restore | Single-note and full-notebook encrypted exports, generated words, notebook or backup passphrase options, imports and restore prompts |
-| Automatic backups | Create, confirm, replace and remove backup words, pause backups and cancel setup |
-
-- Check Copy buttons, selection, Ctrl+C/X/V, keyboard alternatives, context menus and drag/drop. Verify Unicode, whitespace and invalid input, masking, spellcheck, autocomplete, error handling and clearing on cancel, lock and exit. Windows owns the Hello PIN prompt.
-- Inspect the Win32 history and cloud exclusion formats and their values. Test Win+V with history enabled. Verify sync separately on a second configured device using a harmless positive control. Record unavailable scenarios as pending.
-- Check immediate paste, expiry around 30 seconds, repeated copies, ownership after another app copies, and switching between Vault and Notes. Include replacement of words, completed operations, navigation, normal exit, sleep/resume, clipboard contention, timer startup failure and forced termination. Distinguish third-party clipboard managers from Windows history.
-- Run the real clipboard test only with disposable data. Compare the Rust cleanup result with each visible countdown. Document bypasses, failure cases and limits before making changes.
-
-### Phase 2: Address security findings and repeat the matrix
-
-- Repeat affected security checks before moving to visual changes. Document residual exposure to local readers and abnormal termination.
+See the [Phase 2 security review and regression matrix](docs/releases/v0.5.7.md#phase-2-security-review). Check cloud sync with a harmless positive control on two configured devices. Keep this separate from local clipboard history. Repeat the matrix after the visual changes.
 
 ### Phase 3: Unify clipboard feedback
 
