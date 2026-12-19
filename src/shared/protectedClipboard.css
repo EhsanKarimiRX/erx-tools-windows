@@ -1,0 +1,19 @@
+.vt-words,
+.nw-words {
+  user-select: none;
+}
+
+.protected-copy-notice {
+  position: fixed;
+  z-index: 1000;
+  inset: auto 50% 1rem auto;
+  transform: translateX(50%);
+  width: max-content;
+  max-width: calc(100vw - 2rem);
+  padding: 0.6rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  pointer-events: none;
+}

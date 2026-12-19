@@ -1,3 +1,4 @@
+import { useProtectedClipboard } from "../shared/protectedClipboard";
 import { Protection } from "./protection";
 import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
@@ -27,6 +28,7 @@ function saveLabel(state: SaveState): string {
 }
 
 export default function NotesWindowApp() {
+  useProtectedClipboard("notes");
   const [hasTpm, setHasTpm] = useState(false);
   const [hello, setHello] = useState(false);
   const [screen, setScreen] = useState<Screen>({ kind: "loading" });

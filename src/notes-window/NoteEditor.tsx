@@ -3,6 +3,7 @@ import { AlignLeft, AlignRight, Heading3, List, ListChecks, ListOrdered } from "
 import { documentFor, isCheck, readDocument, schema, type Format } from "./editorDocument";
 import TextTools from "./TextTools";
 import { EditorState, TextSelection, type Command } from "prosemirror-state";
+import { registerClipboardEditor } from "../shared/protectedClipboard";
 import { EditorView } from "prosemirror-view";
 import { baseKeymap, toggleMark } from "prosemirror-commands";
 import { keymap } from "prosemirror-keymap";
@@ -144,7 +145,8 @@ export default function NoteEditor(props: Props) {
     });
     editor.current = view;
     refresh(state);
-    return () => { view.destroy(); editor.current = null; };
+    const unregister = registerClipboardEditor(view);
+    return () => { unregister(); view.destroy(); editor.current = null; };
   }, []);
 
   useLayoutEffect(() => {

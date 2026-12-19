@@ -397,9 +397,18 @@ fn body_of(source: &str, signature: &str, closing: &str) -> String {
 }
 
 #[test]
+fn input_copy_is_scoped_to_the_calling_window() {
+    use super::clipboard::input_source;
+    assert_eq!(input_source("main"), Some(CopySource::VaultInput));
+    assert_eq!(input_source("notes"), Some(CopySource::NotesInput));
+    assert_eq!(input_source("other"), None);
+    assert_eq!(input_source(""), None);
+}
+
+#[test]
 fn c12_source_scan_clipboard() {
     let source = include_str!("clipboard.rs");
-    assert_eq!(source.matches("#[tauri::command").count(), 3);
+    assert_eq!(source.matches("#[tauri::command").count(), 4);
     assert_eq!(source.matches("pub async fn notes_copy_text(").count(), 1);
     assert_eq!(source.matches("pub async fn notes_copy_words(").count(), 1);
     assert_eq!(
@@ -415,7 +424,7 @@ fn c12_source_scan_clipboard() {
     );
     assert_eq!(source.matches("status().unlocked").count(), 1);
     assert_eq!(source.matches("words_text()").count(), 1);
-    assert_eq!(source.matches(".copy_protected(").count(), 3);
+    assert_eq!(source.matches(".copy_protected(").count(), 4);
     assert!(source.matches("EmptyClipboard()").count() >= 3);
     for name in MARKER_FORMAT_NAMES {
         assert_eq!(source.matches(name).count(), 1);
@@ -427,6 +436,11 @@ fn c12_source_scan_clipboard() {
 #[test]
 fn c13_source_scan_lib_and_commands() {
     let lib = include_str!("../../lib.rs");
+    assert_eq!(
+        lib.matches("tools::notes::clipboard::copy_passphrase_selection,")
+            .count(),
+        1
+    );
     assert_eq!(
         lib.matches("tools::notes::clipboard::notes_copy_text,")
             .count(),

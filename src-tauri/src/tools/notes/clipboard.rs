@@ -66,6 +66,8 @@ pub enum ClipboardError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CopySource {
     VaultPassphrase,
+    VaultInput,
+    NotesInput,
     NotesText,
     NotesPassphrase,
     NotesExportOrBackup,
@@ -580,6 +582,32 @@ pub fn on_exit(app: &AppHandle) {
     {
         eprintln!("Protected clipboard cleanup failed on exit.");
     }
+}
+
+/// User-selected input can be copied before unlock. The caller cannot read
+/// the clipboard, retrieve stored words, or choose another window's source.
+pub(super) fn input_source(label: &str) -> Option<CopySource> {
+    if check_window_label(label) {
+        Some(CopySource::NotesInput)
+    } else if label == "main" {
+        Some(CopySource::VaultInput)
+    } else {
+        None
+    }
+}
+
+#[tauri::command]
+pub async fn copy_passphrase_selection(
+    window: tauri::Window,
+    clipboard: State<'_, NotesClipboardState>,
+    text: String,
+) -> Result<(), NotesCommandError> {
+    let text = Zeroizing::new(text);
+    let source = input_source(window.label()).ok_or_else(|| NotesCommandError {
+        code: "wrong_window".to_string(),
+        message: "This window may not copy passphrases.".to_string(),
+    })?;
+    clipboard.copy_protected(source, text).await
 }
 
 /// Copies the selected note text to the clipboard.

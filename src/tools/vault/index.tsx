@@ -1,3 +1,4 @@
+import { useProtectedClipboard } from "../../shared/protectedClipboard";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import DecryptPanel from "./DecryptPanel";
@@ -10,6 +11,7 @@ type Mode = "encrypt" | "decrypt";
  * words, and decrypt them again. All crypto runs in Rust; this screen only
  * shows state. Both tabs stay mounted so nothing is lost when switching. */
 export default function Vault() {
+  useProtectedClipboard("vault");
   const [mode, setMode] = useState<Mode>("encrypt");
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
