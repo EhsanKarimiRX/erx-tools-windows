@@ -310,6 +310,7 @@ export default function WordsPanel({ onReady, onCancel, backup = false }: WordsP
             <label htmlFor="nw-export-retype">Your words</label>
             <textarea
               id="nw-export-retype"
+              data-clipboard-context="export"
               ref={textareaRef}
               className="nw-textarea"
               rows={3}

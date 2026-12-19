@@ -269,9 +269,15 @@ fn a1_unavailable() {
     assert_eq!(error.code, "unavailable");
     assert_eq!(error.message, "Secure Notes is not available.");
 
-    assert_eq!(lock_impl(&shared, false).unwrap_err().code, "unavailable");
-    assert_eq!(lock_impl(&shared, true).unwrap_err().code, "unavailable");
-    assert!(tick_once(&shared).is_none());
+    assert_eq!(
+        lock_impl(&shared, false, || {}).unwrap_err().code,
+        "unavailable"
+    );
+    assert_eq!(
+        lock_impl(&shared, true, || {}).unwrap_err().code,
+        "unavailable"
+    );
+    assert!(tick_once(&shared, || {}).is_none());
     assert!(exit_save(&shared).is_none());
 }
 
@@ -288,7 +294,9 @@ fn a2_flow_on_disk() {
     let note = with_session(&shared, |session| session.create_note("t", "b")).unwrap();
     assert_eq!(note.title, "t");
 
-    let report = lock_impl(&shared, false).unwrap();
+    let mut cleared = false;
+    let report = lock_impl(&shared, false, || cleared = true).unwrap();
+    assert!(cleared);
     assert_eq!(
         report,
         LockReport {
@@ -316,11 +324,14 @@ fn a3_lock_with_failing_save() {
     let _words = create_unlocked(&shared);
     with_session(&shared, |session| session.create_note("t", "b")).unwrap();
 
-    let error = lock_impl(&shared, false).unwrap_err();
+    let error = lock_impl(&shared, false, || {
+        panic!("failed save must keep the session")
+    })
+    .unwrap_err();
     assert_eq!(error.code, "io");
     assert!(status_unlocked(&shared));
 
-    let report = lock_impl(&shared, true).unwrap();
+    let report = lock_impl(&shared, true, || {}).unwrap();
     assert_eq!(
         report,
         LockReport {
@@ -335,14 +346,14 @@ fn a3_lock_with_failing_save() {
 fn a4_lock_of_locked_session() {
     let (_guard, shared, _clock) = fresh_shared();
     assert_eq!(
-        lock_impl(&shared, false).unwrap(),
+        lock_impl(&shared, false, || {}).unwrap(),
         LockReport {
             was_unlocked: false,
             final_save_failed: false,
         }
     );
     assert_eq!(
-        lock_impl(&shared, true).unwrap(),
+        lock_impl(&shared, true, || {}).unwrap(),
         LockReport {
             was_unlocked: false,
             final_save_failed: false,
@@ -357,7 +368,7 @@ fn a5_tick_and_events() {
     with_session(&shared, |session| session.create_note("t", "b")).unwrap();
 
     clock.advance(Duration::from_secs(3));
-    let outcome = tick_once(&shared).expect("a tick");
+    let outcome = tick_once(&shared, || panic!("autosave must preserve the copy")).expect("a tick");
     assert!(outcome.autosaved);
     assert!(!outcome.autosave_failed);
     assert!(outcome.locked.is_none());
@@ -366,7 +377,9 @@ fn a5_tick_and_events() {
         .unwrap()
         .auto_lock_minutes;
     clock.advance(Duration::from_secs(u64::from(minutes + 1) * 60));
-    let outcome = tick_once(&shared).expect("a tick");
+    let mut cleared = false;
+    let outcome = tick_once(&shared, || cleared = true).expect("a tick");
+    assert!(cleared);
     assert!(!outcome.autosaved);
     assert!(!outcome.autosave_failed);
     let report = outcome.locked.expect("a lock");
@@ -425,9 +438,9 @@ fn a5_tick_and_events() {
 fn a6_tick_never_blocks() {
     let (_guard, shared, _clock) = fresh_shared();
     let guard = lock_shared(&shared);
-    assert!(tick_once(&shared).is_none());
+    assert!(tick_once(&shared, || {}).is_none());
     drop(guard);
-    assert!(tick_once(&shared).is_some());
+    assert!(tick_once(&shared, || {}).is_some());
 }
 
 #[test]

@@ -74,11 +74,11 @@ export function useProtectedClipboard(scope: "notes" | "vault") {
       timer = window.setTimeout(() => notice?.remove(), 3000);
     }
 
-    async function transfer(snapshot: SelectionSnapshot, cut: boolean, secret: boolean) {
+    async function transfer(snapshot: SelectionSnapshot, cut: boolean, secret: boolean, context?: string) {
       if (pending || !snapshot.text) return;
       pending = true;
       try {
-        await invoke(secret ? "copy_passphrase_selection" : "notes_copy_text", { text: snapshot.text });
+        await invoke(secret ? "copy_passphrase_selection" : "notes_copy_text", { text: snapshot.text, context });
         if (disposed) return;
         if (cut && !snapshot.remove?.()) {
           notify("Copied. The original text was kept.");
@@ -110,7 +110,7 @@ export function useProtectedClipboard(scope: "notes" | "vault") {
         // Preserve the browser's protection for masked Windows Hello enrollment.
         if (target.type === "password") return;
         const snapshot = fieldSelection(target);
-        if (snapshot) void transfer(snapshot, cut, target instanceof HTMLTextAreaElement);
+        if (snapshot) void transfer(snapshot, cut, target instanceof HTMLTextAreaElement, target.dataset.clipboardContext);
         return;
       }
       if (viewer) {

@@ -14,6 +14,7 @@ import { backupAction } from "./api";
  * dialog instead.
  */
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { exportClearWords } from "./api";
 import DialogProgress from "./DialogProgress";
 import NotesDialog from "./NotesDialog";
 import WordsPanel from "./WordsPanel";
@@ -60,6 +61,12 @@ export default function ExportDialog({
   const [panelKey, setPanelKey] = useState(0);
   const firstButtonRef = useRef<HTMLButtonElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    if (stage === "current") {
+      return () => { void exportClearWords().catch(() => undefined); };
+    }
+  }, [stage]);
 
   // Move focus to the first choice, and to the textarea when the user types
   // the notebook words.
@@ -198,6 +205,7 @@ export default function ExportDialog({
             </label>
             <textarea
               id="nw-export-current-words"
+              data-clipboard-context="export"
               ref={textareaRef}
               className="nw-textarea"
               rows={3}

@@ -162,7 +162,7 @@ export default function EncryptPanel({ active, onBusyChange }: EncryptPanelProps
     if (!running) return;
     setCancelling(true);
     try {
-      await invoke("vault_cancel");
+      await invoke("vault_cancel", { panel: "encrypt" });
     } catch (problem) {
       setMessage(`Could not cancel: ${errorText(problem)}`);
       setCancelling(false);
@@ -178,6 +178,9 @@ export default function EncryptPanel({ active, onBusyChange }: EncryptPanelProps
   };
 
   const startOver = () => {
+    void invoke("vault_clear_passphrase", { panel: "encrypt" }).catch(() => undefined);
+    setPassphraseKey((key) => key + 1);
+    setConfirmed(false);
     setSourcePath(null);
     setPlan(null);
     setPlanError(null);

@@ -14,6 +14,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use zeroize::Zeroizing;
 
+use super::clipboard::{NotesClipboardState, Scope, cleanup, clear_flow};
 use super::clock::RealClock;
 use super::crypto::{CreateSettings, NOTES_KDF_TARGET, NotesKeys, tune_kdf};
 use super::error::NotesError;
@@ -70,6 +71,7 @@ pub async fn notes_hello(
 ) -> Result<bool, NotesCommandError> {
     use HelloAction::*;
     check_window(&window)?;
+    let _cleanup = cleanup(&window, Scope::Notebook);
     let hwnd = window.hwnd().map_err(|_| NotesCommandError::internal())?.0 as isize;
     let shared = Arc::clone(&state.shared);
     let words = Zeroizing::new(typed.unwrap_or_default());
@@ -324,12 +326,18 @@ fn check_window(window: &tauri::Window) -> Result<(), NotesCommandError> {
 }
 
 /// Saves (unless forced) and locks. A failed save leaves the session unlocked.
-pub fn lock_impl(shared: &NotesShared, force: bool) -> Result<LockReport, NotesCommandError> {
+pub(super) fn lock_impl(
+    shared: &NotesShared,
+    force: bool,
+    clear: impl FnOnce(),
+) -> Result<LockReport, NotesCommandError> {
     with_session(shared, |session| {
         if !force && session.status().unlocked {
             session.save_now()?;
         }
-        Ok(session.lock())
+        let report = session.lock();
+        clear();
+        Ok(report)
     })
 }
 
@@ -370,13 +378,17 @@ pub fn production_settings() -> Result<CreateSettings, NotesError> {
 }
 
 /// One timer tick. Never blocks: a busy session is skipped.
-pub fn tick_once(shared: &NotesShared) -> Option<TickOutcome> {
+pub(super) fn tick_once(shared: &NotesShared, clear: impl FnOnce()) -> Option<TickOutcome> {
     let mut guard = match shared.session.try_lock() {
         Ok(guard) => guard,
         Err(TryLockError::WouldBlock) => return None,
         Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
     };
-    guard.as_mut().map(|session| session.tick())
+    let outcome = guard.as_mut()?.tick();
+    if outcome.locked.is_some() {
+        clear();
+    }
+    Some(outcome)
 }
 
 /// The payload of the autosave event.
@@ -442,7 +454,10 @@ pub fn init(app: &AppHandle) {
         .spawn(move || {
             loop {
                 std::thread::sleep(TICK_INTERVAL);
-                if let Some(outcome) = tick_once(&thread_shared) {
+                if let Some(outcome) = tick_once(&thread_shared, || {
+                    let clipboard = handle.state::<NotesClipboardState>();
+                    clipboard.clear_through(Scope::Notes, clipboard.watermark());
+                }) {
                     let events = events_for(&outcome);
                     if let Some(payload) = events.autosave {
                         let _ = handle.emit_to(NOTES_WINDOW_LABEL, EVENT_AUTOSAVE, payload);
@@ -461,6 +476,8 @@ pub fn init(app: &AppHandle) {
 /// Saves and locks on exit; the result is ignored.
 pub fn on_exit(app: &AppHandle) {
     let _ = exit_save(&app.state::<NotesState>().shared);
+    let clipboard = app.state::<NotesClipboardState>();
+    clipboard.clear_through(Scope::Notes, clipboard.watermark());
 }
 
 #[derive(Serialize)]
@@ -492,6 +509,7 @@ pub async fn notes_backup(
     check_window(&window)?;
     let app = window.app_handle().clone();
     let shared = state.shared();
+    let _cleanup = matches!(action, Setup { .. } | Forget).then(|| cleanup(&window, Scope::Export));
     let (generation, view) = with_session(&shared, |s| Ok((s.generation(), s.backup_view()?)))?;
     if matches!(action, Read) {
         return Ok(Some(view));
@@ -555,7 +573,11 @@ pub fn notes_generate_words(
     count: usize,
 ) -> Result<WordsView, NotesCommandError> {
     check_window(&window)?;
-    with_session(&state.shared, |session| session.generate_words(count))
+    with_session(&state.shared, |session| {
+        session
+            .generate_words(count)
+            .inspect(|_| clear_flow(&window, Scope::Notebook))
+    })
 }
 
 #[tauri::command(async)]
@@ -565,7 +587,11 @@ pub fn notes_refresh_word(
     slot: usize,
 ) -> Result<RefreshView, NotesCommandError> {
     check_window(&window)?;
-    with_session(&state.shared, |session| session.refresh_word(slot))
+    with_session(&state.shared, |session| {
+        session
+            .refresh_word(slot)
+            .inspect(|_| clear_flow(&window, Scope::Notebook))
+    })
 }
 
 #[tauri::command(async)]
@@ -598,6 +624,7 @@ pub fn notes_clear_words(
     check_window(&window)?;
     with_session(&state.shared, |session| {
         session.clear_words();
+        clear_flow(&window, Scope::Notebook);
         Ok(())
     })
 }
@@ -610,7 +637,9 @@ pub fn notes_export_generate_words(
 ) -> Result<WordsView, NotesCommandError> {
     check_window(&window)?;
     with_session(&state.shared, |session| {
-        session.generate_export_words(count)
+        session
+            .generate_export_words(count)
+            .inspect(|_| clear_flow(&window, Scope::Export))
     })
 }
 
@@ -621,7 +650,11 @@ pub fn notes_export_refresh_word(
     slot: usize,
 ) -> Result<RefreshView, NotesCommandError> {
     check_window(&window)?;
-    with_session(&state.shared, |session| session.refresh_export_word(slot))
+    with_session(&state.shared, |session| {
+        session
+            .refresh_export_word(slot)
+            .inspect(|_| clear_flow(&window, Scope::Export))
+    })
 }
 
 #[tauri::command(async)]
@@ -656,6 +689,7 @@ pub fn notes_export_clear_words(
     check_window(&window)?;
     with_session(&state.shared, |session| {
         session.clear_export_words();
+        clear_flow(&window, Scope::Export);
         Ok(())
     })
 }
@@ -667,7 +701,7 @@ pub fn notes_lock(
     force: bool,
 ) -> Result<LockReport, NotesCommandError> {
     check_window(&window)?;
-    lock_impl(&state.shared, force)
+    lock_impl(&state.shared, force, || clear_flow(&window, Scope::Notes))
 }
 
 #[tauri::command(async)]
@@ -818,6 +852,7 @@ pub async fn notes_finish_create(
     state: State<'_, NotesState>,
 ) -> Result<(), NotesCommandError> {
     check_window(&window)?;
+    let _cleanup = cleanup(&window, Scope::Notebook);
     let shared = Arc::clone(&state.shared);
     tauri::async_runtime::spawn_blocking(move || {
         let settings = production_settings()?;
@@ -834,6 +869,7 @@ pub async fn notes_unlock(
     typed: String,
 ) -> Result<UnlockOutcome, NotesCommandError> {
     check_window(&window)?;
+    let _cleanup = cleanup(&window, Scope::Notebook);
     let typed = Zeroizing::new(typed);
     let shared = Arc::clone(&state.shared);
     tauri::async_runtime::spawn_blocking(move || {
@@ -850,6 +886,7 @@ pub async fn notes_change_passphrase(
     current_typed: String,
 ) -> Result<ChangePassphraseResult, NotesCommandError> {
     check_window(&window)?;
+    let _cleanup = cleanup(&window, Scope::Notebook);
     let current_typed = Zeroizing::new(current_typed);
     let shared = Arc::clone(&state.shared);
     tauri::async_runtime::spawn_blocking(move || {
@@ -1055,10 +1092,12 @@ pub async fn notes_export_note(
         return Err(NotesError::DataInvalid.into());
     }
     let encrypted = format == "erxnote";
+    let _cleanup = encrypted.then(|| cleanup(&window, Scope::Export));
     let current_words = current_words.map(Zeroizing::new);
     let (note, words) = with_session(&state.shared, |session| {
         if !encrypted {
             session.clear_export_words();
+            clear_flow(&window, Scope::Export);
             if passphrase_mode.is_some() || current_words.is_some() {
                 return Err(NotesError::DataInvalid);
             }
@@ -1090,6 +1129,7 @@ pub async fn notes_export_all(
     current_words: Option<String>,
 ) -> Result<Option<String>, NotesCommandError> {
     check_window(&window)?;
+    let _cleanup = cleanup(&window, Scope::Export);
     let current_words = current_words.map(Zeroizing::new);
     let (data, words) = with_session(&state.shared, |session| {
         let words = session.resolve_export_words(
@@ -1135,6 +1175,7 @@ pub async fn notes_import_with_passphrase(
     typed: String,
 ) -> Result<ImportResult, NotesCommandError> {
     check_window(&window)?;
+    let _cleanup = cleanup(&window, Scope::Import);
     let typed = Zeroizing::new(typed);
     let normalized = normalize_passphrase(typed.as_str());
     drop(typed);
@@ -1161,6 +1202,7 @@ pub fn notes_import_cancel(
     check_window(&window)?;
     with_session(&state.shared, |session| {
         session.cancel_import();
+        clear_flow(&window, Scope::Import);
         Ok(())
     })?;
     Ok(())

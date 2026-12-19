@@ -68,6 +68,7 @@ pub(crate) enum CopySource {
     VaultPassphrase,
     VaultInput,
     NotesInput,
+    ImportInput,
     NotesText,
     NotesPassphrase,
     NotesExportOrBackup,
@@ -190,14 +191,25 @@ impl ClipboardCore {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn copy_from(
         &mut self,
         source: CopySource,
         text: &str,
         now: Instant,
     ) -> Result<CopyId, ClipboardError> {
-        let utf16 = encode_text(text)?;
         let serial = self.serial.checked_add(1).ok_or(ClipboardError::Failed)?;
+        self.write(source, text, now, serial)
+    }
+
+    fn write(
+        &mut self,
+        source: CopySource,
+        text: &str,
+        now: Instant,
+        serial: u64,
+    ) -> Result<CopyId, ClipboardError> {
+        let utf16 = encode_text(text)?;
         let sequence = self.api.write_text(&utf16)?;
         self.serial = serial;
         let id = CopyId { source, serial };
@@ -469,14 +481,79 @@ impl ClipboardApi for WinClipboard {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum Scope {
+    Vault,
+    Encrypt,
+    Decrypt,
+    Notes,
+    Notebook,
+    Export,
+    Import,
+}
+
+impl Scope {
+    fn includes(self, source: CopySource) -> bool {
+        use CopySource::*;
+        match self {
+            Self::Vault => matches!(source, VaultInput | VaultPassphrase),
+            Self::Encrypt => source == VaultPassphrase,
+            Self::Decrypt => source == VaultInput,
+            Self::Notes => matches!(
+                source,
+                NotesText | NotesInput | NotesPassphrase | NotesExportOrBackup | ImportInput
+            ),
+            Self::Notebook => matches!(source, NotesPassphrase | NotesInput),
+            Self::Export => source == NotesExportOrBackup,
+            Self::Import => source == ImportInput,
+        }
+    }
+}
+
+// Snapshot the queue at operation entry, including writes still in flight.
+// A delayed completion must never clear a subsequent copy, even in the same flow.
+pub(crate) struct Cleanup {
+    app: AppHandle,
+    scope: Scope,
+    through: u64,
+}
+
+impl Drop for Cleanup {
+    fn drop(&mut self) {
+        self.app
+            .state::<NotesClipboardState>()
+            .clear_through(self.scope, self.through);
+    }
+}
+
+pub(crate) fn clear_flow(window: &tauri::Window, scope: Scope) {
+    let state = window.state::<NotesClipboardState>();
+    state.clear_through(scope, state.watermark());
+}
+
+pub(crate) fn cleanup(window: &tauri::Window, scope: Scope) -> Cleanup {
+    Cleanup {
+        app: window.app_handle().clone(),
+        scope,
+        through: window.state::<NotesClipboardState>().watermark(),
+    }
+}
+
+enum Work {
+    Copy(CopyRequest),
+    Clear(Scope, u64),
+}
+
 struct CopyRequest {
+    serial: u64,
     source: CopySource,
     text: Zeroizing<String>,
     reply: mpsc::Sender<Result<CopyId, ClipboardError>>,
 }
 
 struct Worker {
-    sender: mpsc::SyncSender<CopyRequest>,
+    sender: mpsc::SyncSender<Work>,
+    submitted: u64,
     handle: JoinHandle<PollOutcome>,
 }
 
@@ -491,7 +568,8 @@ impl NotesClipboardState {
         if worker.is_some() {
             return Ok(());
         }
-        let (sender, receiver) = mpsc::sync_channel::<CopyRequest>(1);
+        let core_serial = core.serial;
+        let (sender, receiver) = mpsc::sync_channel::<Work>(1);
         let handle = thread::Builder::new()
             .name("notes-clipboard".into())
             .spawn(move || {
@@ -499,11 +577,23 @@ impl NotesClipboardState {
                 loop {
                     match receiver.recv_timeout(next_poll.saturating_duration_since(Instant::now()))
                     {
-                        Ok(request) => {
-                            let result =
-                                core.copy_from(request.source, &request.text, Instant::now());
+                        Ok(Work::Copy(request)) => {
+                            let result = core.write(
+                                request.source,
+                                &request.text,
+                                Instant::now(),
+                                request.serial,
+                            );
                             drop(request.text);
                             let _ = request.reply.send(result);
+                        }
+                        Ok(Work::Clear(scope, through)) => {
+                            if let Some(plan) = &core.plan
+                                && plan.id.serial <= through
+                                && scope.includes(plan.id.source)
+                            {
+                                core.clear_now(plan.id);
+                            }
                         }
                         Err(mpsc::RecvTimeoutError::Disconnected) => return core.shutdown(),
                         Err(mpsc::RecvTimeoutError::Timeout) => {}
@@ -515,41 +605,78 @@ impl NotesClipboardState {
                     }
                 }
             })?;
-        *worker = Some(Worker { sender, handle });
+        *worker = Some(Worker {
+            sender,
+            handle,
+            submitted: core_serial,
+        });
         Ok(())
     }
 
-    fn submit(&self, request: CopyRequest) -> Result<(), ClipboardError> {
-        let worker = self.worker.lock().unwrap_or_else(PoisonError::into_inner);
-        worker
+    pub(super) fn watermark(&self) -> u64 {
+        self.worker
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
             .as_ref()
-            .ok_or(ClipboardError::Unavailable)?
-            .sender
-            .try_send(request)
-            .map_err(|err| match err {
-                mpsc::TrySendError::Full(_) => ClipboardError::Busy,
-                mpsc::TrySendError::Disconnected(_) => ClipboardError::Unavailable,
-            })
+            .map_or(0, |w| w.submitted)
     }
 
-    pub(crate) async fn copy_protected(
+    pub(super) fn clear_through(&self, scope: Scope, through: u64) {
+        if through == 0 {
+            return;
+        }
+        let worker = self.worker.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(worker) = worker.as_ref() {
+            // Never discard cleanup behind a queued copy. The worker takes no session locks.
+            let _ = worker.sender.send(Work::Clear(scope, through));
+        }
+    }
+
+    fn submit(
         &self,
         source: CopySource,
         text: Zeroizing<String>,
-    ) -> Result<(), NotesCommandError> {
+        reply: mpsc::Sender<Result<CopyId, ClipboardError>>,
+    ) -> Result<(), ClipboardError> {
+        let mut guard = self.worker.lock().unwrap_or_else(PoisonError::into_inner);
+        let worker = guard.as_mut().ok_or(ClipboardError::Unavailable)?;
+        let serial = worker
+            .submitted
+            .checked_add(1)
+            .ok_or(ClipboardError::Failed)?;
+        worker
+            .sender
+            .try_send(Work::Copy(CopyRequest {
+                serial,
+                source,
+                text,
+                reply,
+            }))
+            .map_err(|err| match err {
+                mpsc::TrySendError::Full(_) => ClipboardError::Busy,
+                mpsc::TrySendError::Disconnected(_) => ClipboardError::Unavailable,
+            })?;
+        worker.submitted = serial;
+        Ok(())
+    }
+
+    // Submit synchronously under the session lock, then await without the lock.
+    pub(crate) fn copy_protected(
+        &self,
+        source: CopySource,
+        text: Zeroizing<String>,
+    ) -> impl Future<Output = Result<(), NotesCommandError>> + use<> {
         let (reply, receiver) = mpsc::channel();
-        self.submit(CopyRequest {
-            source,
-            text,
-            reply,
-        })
-        .map_err(error_to_command_error)?;
-        tauri::async_runtime::spawn_blocking(move || receiver.recv())
-            .await
-            .map_err(|_| NotesCommandError::internal())?
-            .unwrap_or(Err(ClipboardError::Unavailable))
-            .map(|_| ())
-            .map_err(error_to_command_error)
+        let submitted = self.submit(source, text, reply);
+        async move {
+            submitted.map_err(error_to_command_error)?;
+            tauri::async_runtime::spawn_blocking(move || receiver.recv())
+                .await
+                .map_err(|_| NotesCommandError::internal())?
+                .unwrap_or(Err(ClipboardError::Unavailable))
+                .map(|_| ())
+                .map_err(error_to_command_error)
+        }
     }
 
     pub(super) fn stop(&self) -> PollOutcome {
@@ -598,6 +725,7 @@ pub(super) fn input_source(label: &str) -> Option<CopySource> {
 
 #[tauri::command]
 pub async fn copy_passphrase_selection(
+    context: Option<String>,
     window: tauri::Window,
     clipboard: State<'_, NotesClipboardState>,
     text: String,
@@ -607,6 +735,11 @@ pub async fn copy_passphrase_selection(
         code: "wrong_window".to_string(),
         message: "This window may not copy passphrases.".to_string(),
     })?;
+    let source = match (source, context.as_deref()) {
+        (CopySource::NotesInput, Some("import")) => CopySource::ImportInput,
+        (CopySource::NotesInput, Some("export")) => CopySource::NotesExportOrBackup,
+        _ => source,
+    };
     clipboard.copy_protected(source, text).await
 }
 
@@ -627,12 +760,12 @@ pub async fn notes_copy_text(
     let text = Zeroizing::new(text);
     with_session(&notes.shared(), |session| {
         if session.status().unlocked {
-            Ok(())
+            Ok(clipboard.copy_protected(CopySource::NotesText, text))
         } else {
             Err(NotesError::NotUnlocked)
         }
-    })?;
-    clipboard.copy_protected(CopySource::NotesText, text).await
+    })?
+    .await
 }
 
 /// Copies the passphrase words (kept in Rust) to the clipboard. Needs words, not an unlocked session.
@@ -648,10 +781,10 @@ pub async fn notes_copy_words(
             message: "This window may not use Secure Notes.".to_string(),
         });
     }
-    let words = with_session(&notes.shared(), |session| session.words_text())?;
-    clipboard
-        .copy_protected(CopySource::NotesPassphrase, words)
-        .await
+    with_session(&notes.shared(), |session| {
+        Ok(clipboard.copy_protected(CopySource::NotesPassphrase, session.words_text()?))
+    })?
+    .await
 }
 
 /// Copies the export passphrase words (kept in Rust) to the clipboard. Same 30 s auto-clear as `notes_copy_words`.
@@ -667,8 +800,11 @@ pub async fn notes_export_copy_words(
             message: "This window may not use Secure Notes.".to_string(),
         });
     }
-    let words = with_session(&notes.shared(), |session| session.export_words_for_copy())?;
-    clipboard
-        .copy_protected(CopySource::NotesExportOrBackup, words)
-        .await
+    with_session(&notes.shared(), |session| {
+        Ok(clipboard.copy_protected(
+            CopySource::NotesExportOrBackup,
+            session.export_words_for_copy()?,
+        ))
+    })?
+    .await
 }

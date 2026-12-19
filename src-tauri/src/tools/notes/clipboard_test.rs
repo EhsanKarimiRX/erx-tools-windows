@@ -651,3 +651,91 @@ fn real_worker_expiry() {
     }
     assert_eq!(service.stop(), PollOutcome::Idle);
 }
+
+#[test]
+fn flow_cleanup_is_scoped_to_the_owning_window_and_operation() {
+    use super::clipboard::{NotesClipboardState, Scope};
+    use CopySource::*;
+    for (scope, source, matches) in [
+        (Scope::Vault, VaultInput, true),
+        (Scope::Vault, NotesText, false),
+        (Scope::Encrypt, VaultPassphrase, true),
+        (Scope::Encrypt, VaultInput, false),
+        (Scope::Decrypt, VaultInput, true),
+        (Scope::Decrypt, VaultPassphrase, false),
+        (Scope::Notes, VaultPassphrase, false),
+        (Scope::Notes, NotesText, true),
+        (Scope::Notes, ImportInput, true),
+        (Scope::Notebook, NotesPassphrase, true),
+        (Scope::Notebook, NotesInput, true),
+        (Scope::Notebook, NotesText, false),
+        (Scope::Export, NotesExportOrBackup, true),
+        (Scope::Export, NotesPassphrase, false),
+        (Scope::Import, ImportInput, true),
+        (Scope::Import, NotesExportOrBackup, false),
+    ] {
+        let service = NotesClipboardState::default();
+        let (state, core) = fake(7);
+        service.start(core).unwrap();
+        let pending = service.copy_protected(source, zeroize::Zeroizing::new("fixture".to_owned()));
+        service.clear_through(scope, service.watermark());
+        tauri::async_runtime::block_on(pending).unwrap();
+        // Shutdown reports Idle only when the early request already cleared the plan.
+        assert_eq!(
+            service.stop(),
+            if matches {
+                PollOutcome::Idle
+            } else {
+                PollOutcome::Cleared
+            }
+        );
+        assert_eq!(clears(&state), 1);
+    }
+}
+
+#[test]
+fn completion_preserves_newer_internal_and_external_copies() {
+    use super::clipboard::{NotesClipboardState, Scope};
+    for external in [false, true] {
+        let service = NotesClipboardState::default();
+        let (state, core) = fake(7);
+        service.start(core).unwrap();
+        worker_copy(&service, "first").unwrap();
+        let through = service.watermark();
+        if external {
+            state.lock().unwrap().sequence += 1;
+        } else {
+            worker_copy(&service, "second").unwrap();
+        }
+        service.clear_through(Scope::Notes, through);
+        assert_eq!(
+            service.stop(),
+            if external {
+                PollOutcome::Idle
+            } else {
+                PollOutcome::Cleared
+            }
+        );
+        assert_eq!(clears(&state), usize::from(!external));
+    }
+}
+
+#[test]
+#[ignore = "uses the real Windows clipboard"]
+fn real_worker_session_cleanup() {
+    use super::clipboard::{NotesClipboardState, Scope};
+    let service = NotesClipboardState::default();
+    service.start(ClipboardCore::default()).unwrap();
+    let text = format!("ERX-test-{}", random_hex(8).unwrap());
+    worker_copy(&service, &text).unwrap();
+    let through = service.watermark();
+    service.clear_through(Scope::Vault, through);
+    assert!(text_matches(&text));
+    service.clear_through(Scope::Notes, through);
+    let start = Instant::now();
+    while unsafe { IsClipboardFormatAvailable(CF_UNICODETEXT as u32) } != 0 {
+        assert!(start.elapsed() < 2 * POLL_INTERVAL);
+        std::thread::sleep(OPEN_DELAY);
+    }
+    assert_eq!(service.stop(), PollOutcome::Idle);
+}

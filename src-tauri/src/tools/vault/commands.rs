@@ -28,7 +28,7 @@ use super::runtime::{
     run_encrypt,
 };
 use crate::tools::ToolError;
-use crate::tools::notes::clipboard::{CopySource, NotesClipboardState};
+use crate::tools::notes::clipboard::{CopySource, NotesClipboardState, Scope, cleanup, clear_flow};
 
 /// Shared state of the vault: the passphrase session, the cancel flag, the
 /// "operation running" flag and the tuned Argon2 parameters (memory only).
@@ -213,6 +213,7 @@ pub fn vault_generate_passphrase(
     let mut session = state.lock_session()?;
     state.ensure_idle()?;
     let words = session.generate(count).map_err(passphrase_error)?;
+    clear_flow(&window, Scope::Encrypt);
     Ok(passphrase_dto(&session, words))
 }
 
@@ -227,6 +228,7 @@ pub fn vault_refresh_word(
     let mut session = state.lock_session()?;
     state.ensure_idle()?;
     let word = session.refresh(slot).map_err(passphrase_error)?;
+    clear_flow(&window, Scope::Encrypt);
     let replacements_left = session.replacements_left(slot).unwrap_or(0);
     Ok(RefreshDto {
         word,
@@ -254,12 +256,12 @@ pub async fn vault_copy_passphrase(
     clipboard: State<'_, NotesClipboardState>,
 ) -> Result<(), ToolError> {
     check_window(&window)?;
-    let words = state
-        .lock_session()?
-        .words_for_copy()
-        .map_err(passphrase_error)?;
-    clipboard
-        .copy_protected(CopySource::VaultPassphrase, words)
+    let pending = {
+        let session = state.lock_session()?;
+        let words = session.words_for_copy().map_err(passphrase_error)?;
+        clipboard.copy_protected(CopySource::VaultPassphrase, words)
+    };
+    pending
         .await
         .map_err(|error| ToolError::Internal(error.message))
 }
@@ -267,12 +269,25 @@ pub async fn vault_copy_passphrase(
 /// Wipes the passphrase from memory. Always allowed.
 #[tauri::command]
 pub fn vault_clear_passphrase(
+    panel: Option<String>,
     window: tauri::Window,
     state: State<'_, VaultState>,
 ) -> Result<(), ToolError> {
     check_window(&window)?;
+    if panel.as_deref() == Some("decrypt") {
+        clear_flow(&window, Scope::Decrypt);
+        return Ok(());
+    }
     let mut session = state.lock_session()?;
     session.clear();
+    clear_flow(
+        &window,
+        if panel.as_deref() == Some("encrypt") {
+            Scope::Encrypt
+        } else {
+            Scope::Vault
+        },
+    );
     Ok(())
 }
 
@@ -524,6 +539,7 @@ pub async fn vault_encrypt_file(
 ) -> Result<EncryptResultDto, ToolError> {
     check_window(&window)?;
     let busy = BusyGuard::acquire(&state.busy).ok_or_else(|| user_error(VaultError::Busy))?;
+    let _cleanup = cleanup(&window, Scope::Encrypt);
     state.cancel.store(false, Ordering::SeqCst);
     let part_size = parse_part_size(&request.part_size).ok_or_else(unknown_part_size)?;
     let passphrase = {
@@ -591,6 +607,7 @@ pub async fn vault_decrypt_file(
 ) -> Result<DecryptResultDto, ToolError> {
     check_window(&window)?;
     let busy = BusyGuard::acquire(&state.busy).ok_or_else(|| user_error(VaultError::Busy))?;
+    let _cleanup = cleanup(&window, Scope::Decrypt);
     state.cancel.store(false, Ordering::SeqCst);
     let DecryptRequestDto {
         first_part,
@@ -637,8 +654,20 @@ pub async fn vault_decrypt_file(
 
 /// Asks the running operation to stop. Safe to call when nothing runs.
 #[tauri::command]
-pub fn vault_cancel(window: tauri::Window, state: State<'_, VaultState>) -> Result<(), ToolError> {
+pub fn vault_cancel(
+    panel: Option<String>,
+    window: tauri::Window,
+    state: State<'_, VaultState>,
+) -> Result<(), ToolError> {
     check_window(&window)?;
     state.cancel.store(true, Ordering::SeqCst);
+    clear_flow(
+        &window,
+        match panel.as_deref() {
+            Some("encrypt") => Scope::Encrypt,
+            Some("decrypt") => Scope::Decrypt,
+            _ => Scope::Vault,
+        },
+    );
     Ok(())
 }

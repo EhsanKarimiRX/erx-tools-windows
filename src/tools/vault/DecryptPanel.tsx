@@ -120,7 +120,7 @@ export default function DecryptPanel({ active, onBusyChange }: DecryptPanelProps
     if (!running) return;
     setCancelling(true);
     try {
-      await invoke("vault_cancel");
+      await invoke("vault_cancel", { panel: "decrypt" });
     } catch (problem) {
       setMessage(`Could not cancel: ${errorText(problem)}`);
       setCancelling(false);
@@ -136,6 +136,7 @@ export default function DecryptPanel({ active, onBusyChange }: DecryptPanelProps
   };
 
   const startOver = () => {
+    void invoke("vault_clear_passphrase", { panel: "decrypt" }).catch(() => undefined);
     setFirstPart(null);
     setPlan(null);
     setPlanError(null);

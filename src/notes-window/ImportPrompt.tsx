@@ -144,6 +144,7 @@ export default function ImportPrompt({
         <label htmlFor="nw-import-words">Words for this file</label>
         <textarea
           id="nw-import-words"
+          data-clipboard-context="import"
           ref={textareaRef}
           className="nw-textarea"
           rows={3}
