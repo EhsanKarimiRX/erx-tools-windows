@@ -1,27 +1,26 @@
-//! Copying note text to the Windows clipboard from Rust.
+//! Protected Windows clipboard writes for Secure Notes and Vault.
 //!
 //! The notes page used to copy with `navigator.clipboard`, which Windows
 //! clipboard history may keep. Here Rust writes the text itself together with
 //! three marker formats: Windows clipboard history, the cloud clipboard and
 //! clipboard monitors are asked to skip the text. The text is removed again
 //! after 30 seconds, but only while the clipboard still holds our own write
-//! (the clipboard sequence number has not changed). It is also removed when
-//! the app exits.
+//! (the clipboard sequence number has not changed). Normal exit attempts bounded cleanup.
 //!
 //! Honest limits: any program can read the clipboard while the text is on it.
 //! The marker formats are a Windows convention, not a guarantee. Whether
 //! history really skips the text is proven by hand (Win+V), not by unit
-//! tests. The Win32 layer `WinClipboard` has no automatic test either, except
-//! the ignored test c14, which uses the real clipboard once.
+//! tests. Real clipboard tests require disposable data and explicit selection.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Mutex, PoisonError, mpsc};
+use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Manager, State};
 use windows_sys::Win32::Foundation::{GlobalFree, HWND};
 use windows_sys::Win32::System::DataExchange::{
-    CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber, OpenClipboard,
-    RegisterClipboardFormatW, SetClipboardData,
+    CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber,
+    IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
 };
 use windows_sys::Win32::System::Memory::{
     GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock,
@@ -56,15 +55,32 @@ const OWNER_FORMAT_NAME: &str = "ERXTools Clipboard Owner";
 pub enum ClipboardError {
     /// The text is empty, too large or contains a NUL.
     InvalidText,
+    Unavailable,
     /// Another program holds the clipboard.
     Busy,
     /// Windows refused the operation.
     Failed,
 }
 
+/// The variant identifies both the authorized window and its copy command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CopySource {
+    VaultPassphrase,
+    NotesText,
+    NotesPassphrase,
+    NotesExportOrBackup,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CopyId {
+    pub(super) source: CopySource,
+    pub(super) serial: u64,
+}
+
 /// What the background thread has to do with our text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ClearPlan {
+    pub(crate) id: CopyId,
     /// The clipboard sequence number right after our write.
     pub sequence: u32,
     /// The moment the text should be removed.
@@ -121,6 +137,10 @@ pub fn decide(plan: &ClearPlan, now: Instant, current_sequence: u32) -> ClearDec
 /// Maps a clipboard error to the error the frontend sees.
 pub fn error_to_command_error(error: ClipboardError) -> NotesCommandError {
     let (code, message) = match error {
+        ClipboardError::Unavailable => (
+            "clipboard_unavailable",
+            "Automatic clipboard cleanup is unavailable. Restart the app and try again.",
+        ),
         ClipboardError::InvalidText => {
             ("clipboard_invalid_text", "There is no valid text to copy.")
         }
@@ -142,73 +162,98 @@ pub trait ClipboardApi: Send {
     fn write_text(&mut self, utf16: &[u16]) -> Result<u32, ClipboardError>;
     /// The current clipboard sequence number.
     fn current_sequence(&mut self) -> u32;
-    /// Empties the clipboard.
-    fn clear(&mut self) -> Result<(), ClipboardError>;
+    /// Recheck ownership while the clipboard is open.
+    fn clear(&mut self, sequence: u32) -> Result<ClearResult, ClipboardError>;
 }
 
-/// The state of our text on the clipboard.
-struct Inner {
+#[derive(Debug, PartialEq, Eq)]
+pub enum ClearResult {
+    Cleared,
+    Replaced,
+}
+
+/// Only the worker owns this state. No plaintext is kept in the plan.
+pub struct ClipboardCore {
     api: Box<dyn ClipboardApi>,
     plan: Option<ClearPlan>,
-}
-
-/// The copy / clear logic. One lock for both, held for the whole operation, so
-/// a copy and a poll never race.
-pub struct ClipboardCore {
-    inner: Mutex<Inner>,
+    serial: u64,
 }
 
 impl ClipboardCore {
-    /// Builds the logic around a clipboard.
-    pub fn new(api: Box<dyn ClipboardApi>) -> ClipboardCore {
-        ClipboardCore {
-            inner: Mutex::new(Inner { api, plan: None }),
+    pub fn new(api: Box<dyn ClipboardApi>) -> Self {
+        Self {
+            api,
+            plan: None,
+            serial: 0,
         }
     }
 
-    /// Writes the text and remembers when to remove it.
-    pub fn copy(&self, text: &str, now: Instant) -> Result<(), ClipboardError> {
-        let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+    pub(crate) fn copy_from(
+        &mut self,
+        source: CopySource,
+        text: &str,
+        now: Instant,
+    ) -> Result<CopyId, ClipboardError> {
         let utf16 = encode_text(text)?;
-        let sequence = inner.api.write_text(&utf16)?;
-        inner.plan = Some(ClearPlan {
+        let serial = self.serial.checked_add(1).ok_or(ClipboardError::Failed)?;
+        let sequence = self.api.write_text(&utf16)?;
+        self.serial = serial;
+        let id = CopyId { source, serial };
+        self.plan = Some(ClearPlan {
+            id,
             sequence,
             deadline: now + CLEAR_AFTER,
         });
-        Ok(())
+        Ok(id)
     }
 
-    /// Looks at the clipboard once.
-    pub fn poll(&self, now: Instant) -> PollOutcome {
-        let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some(plan) = inner.plan else {
+    pub fn poll(&mut self, now: Instant) -> PollOutcome {
+        let Some(plan) = self.plan else {
             return PollOutcome::Idle;
         };
-        let current_sequence = inner.api.current_sequence();
-        match decide(&plan, now, current_sequence) {
+        match decide(&plan, now, self.api.current_sequence()) {
             ClearDecision::Wait => PollOutcome::Waiting,
             ClearDecision::Forget => {
-                inner.plan = None;
+                self.plan = None;
                 PollOutcome::Forgot
             }
-            ClearDecision::Clear => {
-                if inner.api.clear().is_ok() {
-                    inner.plan = None;
-                    PollOutcome::Cleared
-                } else {
-                    PollOutcome::ClearFailed
-                }
-            }
+            ClearDecision::Clear => self.clear_now(plan.id),
         }
     }
 
-    /// Removes our text now. True only when it really cleared.
-    pub fn clear_now(&self) -> bool {
-        let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some(plan) = inner.plan.take() else {
-            return false;
+    pub(crate) fn clear_now(&mut self, id: CopyId) -> PollOutcome {
+        let Some(plan) = self.plan.as_mut() else {
+            return PollOutcome::Idle;
         };
-        inner.api.current_sequence() == plan.sequence && inner.api.clear().is_ok()
+        if plan.id != id {
+            return PollOutcome::Forgot;
+        }
+        let result = match self.api.clear(plan.sequence) {
+            Ok(ClearResult::Cleared) => PollOutcome::Cleared,
+            Ok(ClearResult::Replaced) => PollOutcome::Forgot,
+            Err(_) => {
+                // Retry at the next tick, even for an early cleanup request.
+                plan.deadline = Instant::now();
+                return PollOutcome::ClearFailed;
+            }
+        };
+        self.plan = None;
+        result
+    }
+
+    pub(crate) fn shutdown(&mut self) -> PollOutcome {
+        let Some(plan) = self.plan else {
+            return PollOutcome::Idle;
+        };
+        // Each Win32 open already retries for up to 180 ms.
+        for _ in 0..2 {
+            let outcome = self.clear_now(plan.id);
+            if outcome != PollOutcome::ClearFailed {
+                return outcome;
+            }
+            thread::sleep(OPEN_DELAY);
+        }
+        self.clear_now(plan.id)
     }
 }
 
@@ -317,22 +362,25 @@ impl WinClipboard {
         unsafe { RegisterClipboardFormatW(name.as_ptr()) }
     }
 
-    fn has_owner_marker(format: u32, expected: &[u8; 16]) -> bool {
+    fn has_owner_marker(format: u32, expected: &[u8; 16]) -> Result<bool, ClipboardError> {
         // SAFETY: the clipboard is open. The borrowed global memory remains
         // valid while locked and at least expected.len() bytes are readable.
         unsafe {
+            if IsClipboardFormatAvailable(format) == 0 {
+                return Ok(false);
+            }
             let memory = GetClipboardData(format);
             if memory.is_null() || GlobalSize(memory) < expected.len() {
-                return false;
+                return Err(ClipboardError::Failed);
             }
             let pointer = GlobalLock(memory);
             if pointer.is_null() {
-                return false;
+                return Err(ClipboardError::Failed);
             }
             let matches =
                 std::slice::from_raw_parts(pointer.cast::<u8>(), expected.len()) == expected;
             GlobalUnlock(memory);
-            matches
+            Ok(matches)
         }
     }
 }
@@ -395,73 +443,143 @@ impl ClipboardApi for WinClipboard {
         unsafe { GetClipboardSequenceNumber() }
     }
 
-    fn clear(&mut self) -> Result<(), ClipboardError> {
+    fn clear(&mut self, sequence: u32) -> Result<ClearResult, ClipboardError> {
         let Some((format, owner)) = self.owner else {
-            return Ok(());
+            return Ok(ClearResult::Replaced);
         };
         Self::open(std::ptr::null_mut())?;
-        if !Self::has_owner_marker(format, &owner) {
-            // SAFETY: we own the clipboard on this thread.
-            unsafe { CloseClipboard() };
-            self.owner = None;
-            return Ok(());
-        }
-        // SAFETY: the clipboard is open and owned by this thread.
-        if unsafe { EmptyClipboard() } == 0 {
-            // SAFETY: closing is allowed while we own the clipboard.
-            unsafe { CloseClipboard() };
-            return Err(ClipboardError::Failed);
-        }
-        // SAFETY: closing the clipboard we own.
+        let outcome = (|| {
+            if self.current_sequence() != sequence || !Self::has_owner_marker(format, &owner)? {
+                return Ok(ClearResult::Replaced);
+            }
+            // SAFETY: the clipboard is open and both ownership checks passed.
+            if unsafe { EmptyClipboard() } == 0 {
+                return Err(ClipboardError::Failed);
+            }
+            Ok(ClearResult::Cleared)
+        })();
+        // SAFETY: close on this thread on every result, including marker read errors.
         unsafe { CloseClipboard() };
-        self.owner = None;
-        Ok(())
+        if outcome.is_ok() {
+            self.owner = None;
+        }
+        outcome
     }
 }
 
-/// The managed state of the notes clipboard.
+struct CopyRequest {
+    source: CopySource,
+    text: Zeroizing<String>,
+    reply: mpsc::Sender<Result<CopyId, ClipboardError>>,
+}
+
+struct Worker {
+    sender: mpsc::SyncSender<CopyRequest>,
+    handle: JoinHandle<PollOutcome>,
+}
+
 #[derive(Default)]
 pub struct NotesClipboardState {
-    core: Arc<ClipboardCore>,
+    worker: Mutex<Option<Worker>>,
 }
 
 impl NotesClipboardState {
-    pub(crate) async fn copy_secret(
+    pub(super) fn start(&self, mut core: ClipboardCore) -> std::io::Result<()> {
+        let mut worker = self.worker.lock().unwrap_or_else(PoisonError::into_inner);
+        if worker.is_some() {
+            return Ok(());
+        }
+        let (sender, receiver) = mpsc::sync_channel::<CopyRequest>(1);
+        let handle = thread::Builder::new()
+            .name("notes-clipboard".into())
+            .spawn(move || {
+                let mut next_poll = Instant::now() + POLL_INTERVAL;
+                loop {
+                    match receiver.recv_timeout(next_poll.saturating_duration_since(Instant::now()))
+                    {
+                        Ok(request) => {
+                            let result =
+                                core.copy_from(request.source, &request.text, Instant::now());
+                            drop(request.text);
+                            let _ = request.reply.send(result);
+                        }
+                        Err(mpsc::RecvTimeoutError::Disconnected) => return core.shutdown(),
+                        Err(mpsc::RecvTimeoutError::Timeout) => {}
+                    }
+                    // A stream of invalid or busy requests must not postpone expiry.
+                    if Instant::now() >= next_poll {
+                        core.poll(Instant::now());
+                        next_poll = Instant::now() + POLL_INTERVAL;
+                    }
+                }
+            })?;
+        *worker = Some(Worker { sender, handle });
+        Ok(())
+    }
+
+    fn submit(&self, request: CopyRequest) -> Result<(), ClipboardError> {
+        let worker = self.worker.lock().unwrap_or_else(PoisonError::into_inner);
+        worker
+            .as_ref()
+            .ok_or(ClipboardError::Unavailable)?
+            .sender
+            .try_send(request)
+            .map_err(|err| match err {
+                mpsc::TrySendError::Full(_) => ClipboardError::Busy,
+                mpsc::TrySendError::Disconnected(_) => ClipboardError::Unavailable,
+            })
+    }
+
+    pub(crate) async fn copy_protected(
         &self,
-        words: Zeroizing<String>,
+        source: CopySource,
+        text: Zeroizing<String>,
     ) -> Result<(), NotesCommandError> {
-        let core = Arc::clone(&self.core);
-        tauri::async_runtime::spawn_blocking(move || core.copy(words.as_str(), Instant::now()))
+        let (reply, receiver) = mpsc::channel();
+        self.submit(CopyRequest {
+            source,
+            text,
+            reply,
+        })
+        .map_err(error_to_command_error)?;
+        tauri::async_runtime::spawn_blocking(move || receiver.recv())
             .await
             .map_err(|_| NotesCommandError::internal())?
+            .unwrap_or(Err(ClipboardError::Unavailable))
+            .map(|_| ())
             .map_err(error_to_command_error)
+    }
+
+    pub(super) fn stop(&self) -> PollOutcome {
+        let Some(worker) = self
+            .worker
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+        else {
+            return PollOutcome::Idle;
+        };
+        drop(worker.sender);
+        worker.handle.join().unwrap_or(PollOutcome::ClearFailed)
     }
 }
 
-/// Starts the one background thread that removes our text after 30 seconds.
 pub fn init(app: &AppHandle) {
-    let handle = app.clone();
-    // A failed start is ignored: without the timer the text stays until the
-    // next copy or until the exit hook clears it.
-    let _ = std::thread::Builder::new()
-        .name("notes-clipboard".to_string())
-        .spawn(move || {
-            loop {
-                std::thread::sleep(POLL_INTERVAL);
-                handle
-                    .state::<NotesClipboardState>()
-                    .core
-                    .poll(Instant::now());
-            }
-        });
+    if app
+        .state::<NotesClipboardState>()
+        .start(ClipboardCore::default())
+        .is_err()
+    {
+        eprintln!("Protected clipboard unavailable: cleanup worker failed to start.");
+    }
 }
 
-/// Removes our text from the clipboard when the app exits.
 pub fn on_exit(app: &AppHandle) {
-    let Some(state) = app.try_state::<NotesClipboardState>() else {
-        return;
-    };
-    let _ = state.core.clear_now();
+    if let Some(state) = app.try_state::<NotesClipboardState>()
+        && state.stop() == PollOutcome::ClearFailed
+    {
+        eprintln!("Protected clipboard cleanup failed on exit.");
+    }
 }
 
 /// Copies the selected note text to the clipboard.
@@ -486,11 +604,7 @@ pub async fn notes_copy_text(
             Err(NotesError::NotUnlocked)
         }
     })?;
-    let core = Arc::clone(&clipboard.core);
-    tauri::async_runtime::spawn_blocking(move || core.copy(text.as_str(), Instant::now()))
-        .await
-        .map_err(|_| NotesCommandError::internal())?
-        .map_err(error_to_command_error)
+    clipboard.copy_protected(CopySource::NotesText, text).await
 }
 
 /// Copies the passphrase words (kept in Rust) to the clipboard. Needs words, not an unlocked session.
@@ -507,11 +621,9 @@ pub async fn notes_copy_words(
         });
     }
     let words = with_session(&notes.shared(), |session| session.words_text())?;
-    let core = Arc::clone(&clipboard.core);
-    tauri::async_runtime::spawn_blocking(move || core.copy(words.as_str(), Instant::now()))
+    clipboard
+        .copy_protected(CopySource::NotesPassphrase, words)
         .await
-        .map_err(|_| NotesCommandError::internal())?
-        .map_err(error_to_command_error)
 }
 
 /// Copies the export passphrase words (kept in Rust) to the clipboard. Same 30 s auto-clear as `notes_copy_words`.
@@ -528,9 +640,7 @@ pub async fn notes_export_copy_words(
         });
     }
     let words = with_session(&notes.shared(), |session| session.export_words_for_copy())?;
-    let core = Arc::clone(&clipboard.core);
-    tauri::async_runtime::spawn_blocking(move || core.copy(words.as_str(), Instant::now()))
+    clipboard
+        .copy_protected(CopySource::NotesExportOrBackup, words)
         .await
-        .map_err(|_| NotesCommandError::internal())?
-        .map_err(error_to_command_error)
 }

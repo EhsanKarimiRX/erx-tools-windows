@@ -28,7 +28,7 @@ use super::runtime::{
     run_encrypt,
 };
 use crate::tools::ToolError;
-use crate::tools::notes::clipboard::NotesClipboardState;
+use crate::tools::notes::clipboard::{CopySource, NotesClipboardState};
 
 /// Shared state of the vault: the passphrase session, the cancel flag, the
 /// "operation running" flag and the tuned Argon2 parameters (memory only).
@@ -259,7 +259,7 @@ pub async fn vault_copy_passphrase(
         .words_for_copy()
         .map_err(passphrase_error)?;
     clipboard
-        .copy_secret(words)
+        .copy_protected(CopySource::VaultPassphrase, words)
         .await
         .map_err(|error| ToolError::Internal(error.message))
 }

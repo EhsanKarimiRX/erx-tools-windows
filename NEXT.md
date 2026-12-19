@@ -26,7 +26,7 @@ Run the following matrix on Windows using disposable words and synthetic notes. 
 ### Phase 2: Address security findings and repeat the matrix
 
 - Cover unprotected copy and cut paths without breaking passphrase entry or paste. Verify clipboard ownership before clearing and preserve newer copies from other apps or windows.
-- Check cleanup when leaving a sensitive flow, replacing words or completing an operation. Handle unavailable cleanup workers, retries and failures. Keep the 30-second baseline unless a separate change is approved.
+- Trigger cleanup for the matching copy when leaving a sensitive flow, replacing words or completing an operation. Keep the 30-second baseline unless a separate change is approved.
 - Repeat affected security checks before moving to visual changes. Document residual exposure to local readers and abnormal termination.
 
 ### Phase 3: Unify clipboard feedback

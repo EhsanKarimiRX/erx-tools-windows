@@ -1,6 +1,5 @@
 //! Tests of the clipboard module. The pure logic runs against a fake
-//! clipboard; the one test that touches the real Windows clipboard is
-//! `#[ignore]` (c14).
+//! clipboard. Run the ignored Win32 tests sequentially with disposable data.
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -9,13 +8,14 @@ use windows_sys::Win32::System::DataExchange::{
     CloseClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard,
     RegisterClipboardFormatW,
 };
-use windows_sys::Win32::System::Memory::{GlobalLock, GlobalUnlock};
+use windows_sys::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
 use windows_sys::Win32::System::Ole::CF_UNICODETEXT;
 
 use super::clipboard::{
-    CLEAR_AFTER, ClearDecision, ClearPlan, ClipboardApi, ClipboardCore, ClipboardError,
-    MARKER_FORMAT_NAMES, MAX_TEXT_BYTES, OPEN_ATTEMPTS, OPEN_DELAY, POLL_INTERVAL, PollOutcome,
-    WinClipboard, decide, encode_text, error_to_command_error,
+    CLEAR_AFTER, ClearDecision, ClearPlan, ClearResult, ClipboardApi, ClipboardCore,
+    ClipboardError, CopyId, CopySource, MARKER_FORMAT_NAMES, MAX_TEXT_BYTES, OPEN_ATTEMPTS,
+    OPEN_DELAY, POLL_INTERVAL, PollOutcome, WinClipboard, decide, encode_text,
+    error_to_command_error,
 };
 use super::commands::NotesCommandError;
 use super::webprofile::random_hex;
@@ -58,12 +58,15 @@ impl ClipboardApi for FakeApi {
         state.sequence
     }
 
-    fn clear(&mut self) -> Result<(), ClipboardError> {
+    fn clear(&mut self, sequence: u32) -> Result<ClearResult, ClipboardError> {
         let mut state = self.state.lock().unwrap();
+        if sequence != state.sequence {
+            return Ok(ClearResult::Replaced);
+        }
         state.calls.push(Call::Clear);
         match state.clear_error {
             Some(error) => Err(error),
-            None => Ok(()),
+            None => Ok(ClearResult::Cleared),
         }
     }
 }
@@ -140,6 +143,10 @@ fn c2_encode_rejects() {
 fn c3_decide_table() {
     let t0 = Instant::now();
     let plan = ClearPlan {
+        id: CopyId {
+            source: CopySource::NotesText,
+            serial: 1,
+        },
         sequence: 7,
         deadline: t0 + CLEAR_AFTER,
     };
@@ -166,9 +173,9 @@ fn c3_decide_table() {
 #[test]
 fn c4_copy_sets_plan() {
     let t0 = Instant::now();
-    let (state, core) = fake(7);
+    let (state, mut core) = fake(7);
 
-    assert_eq!(core.copy("abc", t0), Ok(()));
+    core.copy_from(CopySource::NotesText, "abc", t0).unwrap();
     assert_eq!(writes(&state), vec![vec![97, 98, 99, 0]]);
 
     assert_eq!(
@@ -185,11 +192,11 @@ fn c4_copy_sets_plan() {
 fn c5_poll_flow() {
     let t0 = Instant::now();
 
-    let (state, core) = fake(7);
+    let (state, mut core) = fake(7);
     assert_eq!(core.poll(t0), PollOutcome::Idle);
     assert!(state.lock().unwrap().calls.is_empty());
 
-    assert_eq!(core.copy("abc", t0), Ok(()));
+    core.copy_from(CopySource::NotesText, "abc", t0).unwrap();
     assert_eq!(core.poll(t0 + CLEAR_AFTER), PollOutcome::Cleared);
     let calls_after_clear = state.lock().unwrap().calls.len();
     assert_eq!(
@@ -199,8 +206,8 @@ fn c5_poll_flow() {
     assert_eq!(state.lock().unwrap().calls.len(), calls_after_clear);
     assert_eq!(clears(&state), 1);
 
-    let (state, core) = fake(7);
-    assert_eq!(core.copy("abc", t0), Ok(()));
+    let (state, mut core) = fake(7);
+    core.copy_from(CopySource::NotesText, "abc", t0).unwrap();
     set_sequence(&state, 8);
     assert_eq!(core.poll(t0 + Duration::from_secs(5)), PollOutcome::Forgot);
     assert_eq!(clears(&state), 0);
@@ -210,11 +217,12 @@ fn c5_poll_flow() {
 #[test]
 fn c6_second_copy_replaces_plan() {
     let t0 = Instant::now();
-    let (state, core) = fake(7);
+    let (state, mut core) = fake(7);
 
-    assert_eq!(core.copy("abc", t0), Ok(()));
+    core.copy_from(CopySource::NotesText, "abc", t0).unwrap();
     set_sequence(&state, 9);
-    assert_eq!(core.copy("xyz", t0 + Duration::from_secs(20)), Ok(()));
+    core.copy_from(CopySource::NotesText, "xyz", t0 + Duration::from_secs(20))
+        .unwrap();
 
     assert_eq!(
         core.poll(t0 + Duration::from_secs(30)),
@@ -230,27 +238,30 @@ fn c6_second_copy_replaces_plan() {
 #[test]
 fn c7_failed_write_keeps_old_plan() {
     let t0 = Instant::now();
-    let (state, core) = fake(7);
+    let (state, mut core) = fake(7);
 
-    assert_eq!(core.copy("abc", t0), Ok(()));
+    core.copy_from(CopySource::NotesText, "abc", t0).unwrap();
     state.lock().unwrap().write_error = Some(ClipboardError::Busy);
     assert_eq!(
-        core.copy("xyz", t0 + Duration::from_secs(1)),
+        core.copy_from(CopySource::NotesText, "xyz", t0 + Duration::from_secs(1)),
         Err(ClipboardError::Busy)
     );
     assert_eq!(core.poll(t0 + CLEAR_AFTER), PollOutcome::Cleared);
 
-    let (state, core) = fake(7);
-    assert_eq!(core.copy("", t0), Err(ClipboardError::InvalidText));
+    let (state, mut core) = fake(7);
+    assert_eq!(
+        core.copy_from(CopySource::NotesText, "", t0),
+        Err(ClipboardError::InvalidText)
+    );
     assert!(state.lock().unwrap().calls.is_empty());
 }
 
 #[test]
 fn c8_clear_failure_keeps_plan() {
     let t0 = Instant::now();
-    let (state, core) = fake(7);
+    let (state, mut core) = fake(7);
 
-    assert_eq!(core.copy("abc", t0), Ok(()));
+    core.copy_from(CopySource::NotesText, "abc", t0).unwrap();
     state.lock().unwrap().clear_error = Some(ClipboardError::Failed);
     assert_eq!(core.poll(t0 + CLEAR_AFTER), PollOutcome::ClearFailed);
     assert_eq!(clears(&state), 1);
@@ -266,33 +277,35 @@ fn c8_clear_failure_keeps_plan() {
 #[test]
 fn c9_clear_now() {
     let t0 = Instant::now();
-
-    let (state, core) = fake(7);
-    assert!(!core.clear_now());
-    assert!(state.lock().unwrap().calls.is_empty());
-
-    let (state, core) = fake(7);
-    assert_eq!(core.copy("abc", t0), Ok(()));
-    assert!(core.clear_now());
-    assert_eq!(clears(&state), 1);
-    assert!(!core.clear_now());
-
-    let (state, core) = fake(7);
-    assert_eq!(core.copy("abc", t0), Ok(()));
-    set_sequence(&state, 8);
-    assert!(!core.clear_now());
+    let (state, mut core) = fake(7);
+    let old = core
+        .copy_from(CopySource::VaultPassphrase, "abc", t0)
+        .unwrap();
+    let current = core.copy_from(CopySource::NotesText, "xyz", t0).unwrap();
+    assert_eq!(core.clear_now(old), PollOutcome::Forgot);
     assert_eq!(clears(&state), 0);
-    assert!(!core.clear_now());
-
-    let (state, core) = fake(7);
-    assert_eq!(core.copy("abc", t0), Ok(()));
-    state.lock().unwrap().clear_error = Some(ClipboardError::Failed);
-    assert!(!core.clear_now());
+    state.lock().unwrap().clear_error = Some(ClipboardError::Busy);
+    assert_eq!(core.clear_now(current), PollOutcome::ClearFailed);
     state.lock().unwrap().clear_error = None;
-    let calls = state.lock().unwrap().calls.len();
-    assert_eq!(core.poll(t0), PollOutcome::Idle);
-    assert_eq!(state.lock().unwrap().calls.len(), calls);
-    assert!(!core.clear_now());
+    assert_eq!(
+        core.poll(Instant::now() + POLL_INTERVAL),
+        PollOutcome::Cleared
+    );
+    assert_eq!(clears(&state), 2);
+    assert_eq!(core.clear_now(current), PollOutcome::Idle);
+}
+
+#[test]
+fn shutdown_is_bounded_and_rechecks_ownership() {
+    let (state, mut core) = fake(7);
+    core.copy_from(CopySource::NotesText, "abc", Instant::now())
+        .unwrap();
+    state.lock().unwrap().clear_error = Some(ClipboardError::Busy);
+    assert_eq!(core.shutdown(), PollOutcome::ClearFailed);
+    assert_eq!(clears(&state), 3);
+    set_sequence(&state, 9);
+    assert_eq!(core.shutdown(), PollOutcome::Forgot);
+    assert_eq!(clears(&state), 3);
 }
 
 #[test]
@@ -315,6 +328,11 @@ fn c10_constants() {
 #[test]
 fn c11_error_mapping() {
     let cases = [
+        (
+            ClipboardError::Unavailable,
+            "clipboard_unavailable",
+            "Automatic clipboard cleanup is unavailable. Restart the app and try again.",
+        ),
         (
             ClipboardError::InvalidText,
             "clipboard_invalid_text",
@@ -397,7 +415,7 @@ fn c12_source_scan_clipboard() {
     );
     assert_eq!(source.matches("status().unlocked").count(), 1);
     assert_eq!(source.matches("words_text()").count(), 1);
-    assert!(source.matches("spawn_blocking").count() >= 2);
+    assert_eq!(source.matches(".copy_protected(").count(), 3);
     assert!(source.matches("EmptyClipboard()").count() >= 3);
     for name in MARKER_FORMAT_NAMES {
         assert_eq!(source.matches(name).count(), 1);
@@ -456,30 +474,37 @@ fn open_for_read() -> bool {
     false
 }
 
-/// Reads the Unicode text that is on the clipboard right now.
-fn read_clipboard_text() -> Vec<u16> {
+/// Compare only the expected bytes, even if a foreign application replaced the data.
+fn clipboard_matches(format: u32, expected: &[u8]) -> bool {
     assert!(open_for_read());
-    let mut units = Vec::new();
-    // SAFETY: the clipboard is open; the handle is borrowed for this block.
+    // SAFETY: the clipboard stays open while we check the size and lock the handle.
     unsafe {
-        let handle = GetClipboardData(CF_UNICODETEXT as u32);
-        assert!(!handle.is_null());
-        let pointer = GlobalLock(handle) as *const u16;
-        assert!(!pointer.is_null());
-        let mut index = 0usize;
-        loop {
-            let unit = *pointer.add(index);
-            if unit == 0 {
-                break;
+        let handle = GetClipboardData(format);
+        let matches = if handle.is_null() || GlobalSize(handle) < expected.len() {
+            false
+        } else {
+            let pointer = GlobalLock(handle);
+            if pointer.is_null() {
+                false
+            } else {
+                let equal =
+                    std::slice::from_raw_parts(pointer.cast::<u8>(), expected.len()) == expected;
+                GlobalUnlock(handle);
+                equal
             }
-            units.push(unit);
-            index += 1;
-            assert!(index < 1_000_000);
-        }
-        GlobalUnlock(handle);
+        };
         CloseClipboard();
+        matches
     }
-    units
+}
+
+fn text_matches(text: &str) -> bool {
+    let expected: Vec<u8> = text
+        .encode_utf16()
+        .chain([0])
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    clipboard_matches(CF_UNICODETEXT as u32, &expected)
 }
 
 #[test]
@@ -493,10 +518,7 @@ fn c14_real_clipboard_roundtrip() {
     assert_ne!(sequence, 0);
     assert_eq!(clipboard.current_sequence(), sequence);
 
-    assert_eq!(
-        read_clipboard_text(),
-        text.encode_utf16().collect::<Vec<_>>()
-    );
+    assert!(text_matches(&text));
 
     for name in MARKER_FORMAT_NAMES {
         let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
@@ -505,9 +527,16 @@ fn c14_real_clipboard_roundtrip() {
         assert_ne!(id, 0);
         // SAFETY: no pointers, reads the clipboard state.
         assert_ne!(unsafe { IsClipboardFormatAvailable(id) }, 0);
+        assert!(clipboard_matches(id, &0u32.to_le_bytes()));
     }
 
-    assert_eq!(clipboard.clear(), Ok(()));
+    assert_eq!(
+        clipboard.clear(sequence.wrapping_add(1)),
+        Ok(ClearResult::Replaced)
+    );
+    assert!(text_matches(&text));
+    let sequence = clipboard.write_text(&utf16).unwrap();
+    assert_eq!(clipboard.clear(sequence), Ok(ClearResult::Cleared));
     // SAFETY: no pointers, reads the clipboard state.
     assert_eq!(
         unsafe { IsClipboardFormatAvailable(CF_UNICODETEXT as u32) },
@@ -518,15 +547,12 @@ fn c14_real_clipboard_roundtrip() {
     clipboard
         .write_text(&encode_text("first clipboard test").unwrap())
         .unwrap();
-    next_copy
+    let replacement = next_copy
         .write_text(&encode_text("new clipboard test").unwrap())
         .unwrap();
-    assert_eq!(clipboard.clear(), Ok(()));
-    assert_eq!(
-        read_clipboard_text(),
-        "new clipboard test".encode_utf16().collect::<Vec<_>>()
-    );
-    assert_eq!(next_copy.clear(), Ok(()));
+    assert_eq!(clipboard.clear(replacement), Ok(ClearResult::Replaced));
+    assert!(text_matches("new clipboard test"));
+    assert_eq!(next_copy.clear(replacement), Ok(ClearResult::Cleared));
 }
 
 // The number must be read after the close: the real test c14 saw 94 before
@@ -543,4 +569,71 @@ fn c15_sequence_read_after_close() {
     let close = body.rfind("CloseClipboard()").unwrap();
     assert!(read > close);
     assert_eq!(body.matches("GetClipboardSequenceNumber()").count(), 1);
+}
+
+fn worker_copy(
+    service: &super::clipboard::NotesClipboardState,
+    text: &str,
+) -> Result<(), NotesCommandError> {
+    tauri::async_runtime::block_on(service.copy_protected(
+        CopySource::NotesText,
+        zeroize::Zeroizing::new(text.to_owned()),
+    ))
+}
+
+#[test]
+fn worker_rejects_writes_before_start_and_after_shutdown() {
+    let service = super::clipboard::NotesClipboardState::default();
+    let (state, core) = fake(7);
+    assert_eq!(
+        worker_copy(&service, "abc").unwrap_err().code,
+        "clipboard_unavailable"
+    );
+    service.start(core).unwrap();
+    worker_copy(&service, "xyz").unwrap();
+    assert_eq!(service.stop(), PollOutcome::Cleared);
+    assert_eq!(
+        worker_copy(&service, "abc").unwrap_err().code,
+        "clipboard_unavailable"
+    );
+    assert_eq!(writes(&state).len(), 1);
+    assert_eq!(clears(&state), 1);
+}
+
+#[test]
+fn delayed_cleanup_cannot_delete_a_newer_copy_from_the_same_source() {
+    let (state, mut core) = fake(7);
+    let old = core
+        .copy_from(CopySource::NotesText, "first", Instant::now())
+        .unwrap();
+    state.lock().unwrap().clear_error = Some(ClipboardError::Busy);
+    assert_eq!(core.clear_now(old), PollOutcome::ClearFailed);
+    state.lock().unwrap().clear_error = None;
+    let new = core
+        .copy_from(CopySource::NotesText, "second", Instant::now())
+        .unwrap();
+    assert_ne!(old, new);
+    assert_eq!(core.clear_now(old), PollOutcome::Forgot);
+    assert_eq!(core.poll(Instant::now()), PollOutcome::Waiting);
+    assert_eq!(core.clear_now(new), PollOutcome::Cleared);
+    assert_eq!(clears(&state), 2);
+}
+
+#[test]
+#[ignore = "uses the real Windows clipboard for over 30 seconds"]
+fn real_worker_expiry() {
+    let service = super::clipboard::NotesClipboardState::default();
+    service.start(ClipboardCore::default()).unwrap();
+    let text = format!("ERX-test-{}", random_hex(8).unwrap());
+    worker_copy(&service, &text).unwrap();
+    let start = Instant::now();
+    assert!(text_matches(&text));
+    std::thread::sleep(CLEAR_AFTER - POLL_INTERVAL);
+    assert!(text_matches(&text));
+    // SAFETY: querying a standard format requires no pointers.
+    while unsafe { IsClipboardFormatAvailable(CF_UNICODETEXT as u32) } != 0 {
+        assert!(start.elapsed() < CLEAR_AFTER + 3 * POLL_INTERVAL);
+        std::thread::sleep(OPEN_DELAY);
+    }
+    assert_eq!(service.stop(), PollOutcome::Idle);
 }
