@@ -94,7 +94,7 @@ The part header is not a security feature. It only lets the app give a friendly 
 - The words are drawn with Windows randomness and rejection sampling (no modulo bias). All words in one passphrase are different. A word position can be replaced at most 3 times; a replaced word is not shown again in the same session. After the user confirms that the words are saved, the passphrase is frozen.
 - The words are created and kept in the Rust code. The web page receives them only to display them and never sends them back for encryption.
 - Keys and passphrase buffers are wiped from memory when they are no longer needed.
-- Copy words uses the Windows clipboard with the history and cloud-sync exclusion formats. The app schedules cleanup after about 30 seconds and requests earlier cleanup after a successful paste inside ERX Tools or when the flow ends. Pasting into another application does not trigger early cleanup. Other apps can read the current clipboard while the words are there.
+- Copy words uses the Windows clipboard with the history and cloud-sync exclusion formats. The app schedules cleanup after about 30 seconds and requests earlier cleanup after a successful paste inside ERX Tools or when the flow ends. Pasting into another application does not trigger early cleanup. A separate helper checks the sequence number and ownership marker after unexpected exit. Killing both processes can leave the copy available. Other apps can read the current clipboard while the words are there.
 
 | Words | Entropy (about) |
 |---|---|

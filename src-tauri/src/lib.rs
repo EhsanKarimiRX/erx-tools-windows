@@ -5,6 +5,9 @@ use tauri::{Emitter, Manager};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    if tools::notes::clipboard::exit_guard::run_if_requested() {
+        return;
+    }
     tauri::Builder::default()
         .manage(theme::Appearance::default())
         // Native file dialogs for tools that pick files/folders. Used from

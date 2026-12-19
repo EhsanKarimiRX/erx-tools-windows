@@ -12,6 +12,7 @@
 //! history really skips the text is proven by hand (Win+V), not by unit
 //! tests. Real clipboard tests require disposable data and explicit selection.
 
+use std::process::ChildStdin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::thread::{self, JoinHandle};
@@ -164,6 +165,11 @@ pub fn error_to_command_error(error: ClipboardError) -> NotesCommandError {
 pub trait ClipboardApi: Send {
     /// Replaces the clipboard with the text (UTF-16 with a closing 0) plus the marker formats; returns the clipboard sequence number AFTER the write.
     fn write_text(&mut self, utf16: &[u16]) -> Result<u32, ClipboardError>;
+    /// Keep the plan for retries even if the guard disappeared during publication.
+    fn guard_ready(&self) -> bool {
+        true
+    }
+    fn forget(&mut self) {}
     /// The current clipboard sequence number.
     fn current_sequence(&mut self) -> u32;
     /// Recheck ownership while the clipboard is open.
@@ -219,6 +225,10 @@ impl ClipboardCore {
             sequence,
             deadline: now + CLEAR_AFTER,
         });
+        if !self.api.guard_ready() {
+            self.clear_now(id);
+            return Err(ClipboardError::Unavailable);
+        }
         Ok(id)
     }
 
@@ -229,6 +239,7 @@ impl ClipboardCore {
         match decide(&plan, now, self.api.current_sequence()) {
             ClearDecision::Wait => PollOutcome::Waiting,
             ClearDecision::Forget => {
+                self.api.forget();
                 self.plan = None;
                 PollOutcome::Forgot
             }
@@ -278,10 +289,14 @@ impl Default for ClipboardCore {
     }
 }
 
+#[path = "clipboard_exit.rs"]
+pub(crate) mod exit_guard;
+
 /// The real Windows clipboard.
 #[derive(Default)]
 pub struct WinClipboard {
     owner: Option<(u32, [u8; 16])>,
+    guard: Option<ChildStdin>,
 }
 
 struct ClipboardWindow(HWND);
@@ -408,6 +423,13 @@ impl ClipboardApi for WinClipboard {
         if owner_format == 0 {
             return Err(ClipboardError::Failed);
         }
+        // Start before touching the clipboard. Keep the previous guard alive
+        // on a failed replacement and reuse it across consecutive copies.
+        let new_guard = if self.guard.is_none() {
+            Some(exit_guard::start().map_err(|_| ClipboardError::Unavailable)?)
+        } else {
+            None
+        };
         // EmptyClipboard needs a window owner for the subsequent writes.
         let window = ClipboardWindow::new()?;
         Self::open(window.0)?;
@@ -450,7 +472,22 @@ impl ClipboardApi for WinClipboard {
         // SAFETY: no pointers; reads the global clipboard counter.
         let sequence = unsafe { GetClipboardSequenceNumber() };
         self.owner = Some((owner_format, owner));
+        self.guard = self.guard.take().or(new_guard);
+        if let Some(pipe) = self.guard.as_mut()
+            && exit_guard::publish(pipe, sequence, owner).is_err()
+        {
+            self.guard = None;
+        }
         Ok(sequence)
+    }
+
+    fn guard_ready(&self) -> bool {
+        self.guard.is_some()
+    }
+
+    fn forget(&mut self) {
+        self.owner = None;
+        self.guard = None;
     }
 
     fn current_sequence(&mut self) -> u32 {
@@ -476,7 +513,7 @@ impl ClipboardApi for WinClipboard {
         // SAFETY: close on this thread on every result, including marker read errors.
         unsafe { CloseClipboard() };
         if outcome.is_ok() {
-            self.owner = None;
+            self.forget();
         }
         outcome
     }

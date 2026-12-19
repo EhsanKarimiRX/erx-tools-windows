@@ -797,3 +797,70 @@ fn real_worker_paste_acknowledgement() {
         0
     );
 }
+
+#[test]
+#[ignore = "kills only a disposable clipboard writer on Windows"]
+fn forced_exit_guard() {
+    use std::process::{Command, Stdio};
+    const CHILD: &str = "ERX_TEST_CLIPBOARD_WRITER";
+    if let Ok(sample) = std::env::var(CHILD) {
+        let mut api = WinClipboard::default();
+        api.write_text(&encode_text("first fixture").unwrap())
+            .unwrap();
+        api.write_text(&encode_text(&sample).unwrap()).unwrap();
+        println!("writer-ready");
+        std::thread::sleep(Duration::from_secs(10));
+        return;
+    }
+
+    use std::io::{BufRead, BufReader};
+    for replace in [false, true] {
+        let sample = format!("ERX-test-{}", random_hex(8).unwrap());
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "tools::notes::clipboard_test::forced_exit_guard",
+                "--ignored",
+                "--nocapture",
+            ])
+            .env(CHILD, &sample)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let ready = BufReader::new(child.stdout.take().unwrap())
+            .lines()
+            .any(|line| line.is_ok_and(|line| line.contains("writer-ready")));
+        assert!(ready);
+        assert!(text_matches(&sample));
+        let mut other = WinClipboard::default();
+        let replacement = if replace {
+            Some(
+                other
+                    .write_text(&encode_text("replacement fixture").unwrap())
+                    .unwrap(),
+            )
+        } else {
+            None
+        };
+        // Hold the clipboard longer than the normal exit retry budget.
+        assert!(open_for_read());
+        let killed = child.kill();
+        std::thread::sleep(Duration::from_millis(750));
+        // SAFETY: this thread opened it above.
+        unsafe { CloseClipboard() };
+        killed.unwrap();
+        child.wait().unwrap();
+        if let Some(sequence) = replacement {
+            std::thread::sleep(Duration::from_millis(400));
+            assert!(text_matches("replacement fixture"));
+            assert_eq!(other.clear(sequence), Ok(ClearResult::Cleared));
+        } else {
+            let start = Instant::now();
+            // SAFETY: querying a standard format takes no pointers.
+            while unsafe { IsClipboardFormatAvailable(CF_UNICODETEXT as u32) } != 0 {
+                assert!(start.elapsed() < Duration::from_secs(4));
+                std::thread::sleep(OPEN_DELAY);
+            }
+        }
+    }
+}
