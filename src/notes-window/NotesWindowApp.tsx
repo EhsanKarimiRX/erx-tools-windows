@@ -28,7 +28,7 @@ function saveLabel(state: SaveState): string {
 }
 
 export default function NotesWindowApp() {
-  useProtectedClipboard("notes");
+  const clipboardNotice = useProtectedClipboard("notes");
   const [hasTpm, setHasTpm] = useState(false);
   const [hello, setHello] = useState(false);
   const [screen, setScreen] = useState<Screen>({ kind: "loading" });
@@ -257,6 +257,7 @@ export default function NotesWindowApp() {
   return (
     <Protection.Provider value={{ hasTpm, hello, setHello }}>
     <div className="nw-root">
+      {clipboardNotice}
       <header className="nw-header">
         <h1 className="nw-title">Secure Notes</h1>
         {onNotes && (

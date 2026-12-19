@@ -11,7 +11,7 @@ type Mode = "encrypt" | "decrypt";
  * words, and decrypt them again. All crypto runs in Rust; this screen only
  * shows state. Both tabs stay mounted so nothing is lost when switching. */
 export default function Vault() {
-  useProtectedClipboard("vault");
+  const clipboardNotice = useProtectedClipboard("vault");
   const [mode, setMode] = useState<Mode>("encrypt");
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
@@ -33,6 +33,7 @@ export default function Vault() {
 
   return (
     <div className="vt">
+      {clipboardNotice}
       <p className="vt-intro">
         Encrypt files with a passphrase of random words. The design is meant to resist
         quantum attacks. Everything happens on this computer, and the passphrase is

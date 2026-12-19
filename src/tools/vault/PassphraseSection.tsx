@@ -209,7 +209,7 @@ export default function PassphraseSection({
               <Copy size={14} aria-hidden="true" /> Copy words
             </button>
             {copySerial !== null && (
-              <ClipboardFeedback key={copySerial} serial={copySerial} layout="vt" />
+              <ClipboardFeedback key={copySerial} serial={copySerial} />
             )}
           </div>
 

@@ -659,7 +659,7 @@ export default function NotesScreen({ onDirty, onSaved, onSaveFailed, ref, trans
                           <Copy size={16} aria-hidden="true" />
                         </button>
                         {copySerial !== null && (
-                          <ClipboardFeedback key={copySerial} serial={copySerial} layout="note" />
+                          <ClipboardFeedback key={copySerial} serial={copySerial} kind="note" placement="toolbar" />
                         )}
                       </span>
                     </div>

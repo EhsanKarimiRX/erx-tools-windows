@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { subscribeClipboard } from "./protectedPaste";
+import "./clipboardFeedback.css";
 
 type Status =
   | { state: "active"; seconds: number }
@@ -8,7 +9,7 @@ type Status =
 
 function message(status: Status) {
   switch (status.state) {
-    case "active": return `Copied. ${status.seconds}s left.`;
+    case "active": return "Copied.";
     case "clearing": return "Clearing clipboard…";
     case "retrying": return "Clear failed. Retrying…";
     case "cleared": return "Clipboard cleared.";
@@ -51,34 +52,45 @@ function watch(serial: number, update: (status: Status | null) => void) {
   return stop;
 }
 
-export function watchSelection(serial: number, show: (text: string | null, active: boolean) => void) {
-  return watch(serial, (status) => show(status && message(status), status?.state === "active"));
-}
-
-export function ClipboardFeedback({ serial, layout }: {
+export function ClipboardFeedback({ serial, kind = "passphrase", placement = "inline", kept = false }: {
   serial: number;
-  layout: "vt" | "nw" | "note";
+  kind?: "passphrase" | "note";
+  placement?: "inline" | "floating" | "toolbar";
+  kept?: boolean;
 }) {
   const [status, setStatus] = useState<Status | null>(null);
   useEffect(() => watch(serial, setStatus), [serial]);
-  if (!status) return null;
-  const live = status.state === "active" ? "off" : "polite";
-  if (layout === "note") {
-    return <span className="nw-popup" aria-live={live}>{message(status)}</span>;
-  }
+
+  const active = status?.state === "active";
+  const full = active && kind === "passphrase";
+  const emphasis = full || status?.state === "retrying" || status?.state === "unavailable";
+  const seconds = active ? status.seconds : 0;
+  const remaining = `${seconds} ${seconds === 1 ? "second" : "seconds"}`;
+  const announcement = active
+    ? `Copied. ${kept ? "The original text was kept." : ""}`
+    : status ? message(status) : "";
+
   return (
-    <div className={`${layout}-copied`} role="note" aria-live={live}>
-      <p>
-        {status.state === "active" ? (
-          <>
-            <strong>Copied.</strong>{" "}
-            <span className={`${layout}-blink`}>
-              Paste anywhere within {status.seconds} {status.seconds === 1 ? "second" : "seconds"}.
-            </span>{" "}
-            Your first paste in ERX Tools clears the clipboard early.
-          </>
-        ) : message(status)}
-      </p>
-    </div>
+    <>
+      <span className="clipboard-feedback-announcement" role="status">{announcement}</span>
+      {status && (
+        <span
+          className={`clipboard-feedback clipboard-feedback--${placement}`}
+          data-emphasis={emphasis}
+          data-state={status.state}
+        >
+          {full ? (
+            <>
+              <strong>Copied.</strong>{" "}
+              <span className="clipboard-feedback-countdown">Paste anywhere within {remaining}.</span>{" "}
+              Your first paste in ERX Tools clears the clipboard early.
+            </>
+          ) : active ? (
+            <>Copied. <span className="clipboard-feedback-time">{remaining} left.</span></>
+          ) : message(status)}
+          {active && kept && <> The original text was kept.</>}
+        </span>
+      )}
+    </>
   );
 }

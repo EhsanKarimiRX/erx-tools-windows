@@ -8,12 +8,7 @@ Test and commit each phase separately. Record completed work in the release note
 
 ### Remaining clipboard verification
 
-See the [Phase 2 security review and regression matrix](docs/releases/v0.5.7.md#phase-2-security-review). Check cloud sync with a harmless positive control on two configured devices. Keep this separate from local clipboard history. Repeat the matrix after the visual changes.
-
-### Phase 3: Unify clipboard feedback
-
-- Use Vault's complete blinking 30-second warning as the reference for passphrase copy feedback across the matrix. Audit ordinary note-copy feedback separately. Keep wording, placement, colors and countdown behavior consistent in all affected windows.
-- Test small and maximized windows, light and dark themes, keyboard access and reduced motion. Repeat security regressions after UI changes.
+See the [Phase 2 security review and regression matrix](docs/releases/v0.5.7.md#phase-2-security-review). Check cloud sync with a harmless positive control on two configured devices. Keep this separate from local clipboard history. Repeat affected checks when clipboard behavior changes.
 
 ### Phase 4: Match Backup history controls to Automatic backups
 

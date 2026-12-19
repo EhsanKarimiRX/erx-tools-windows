@@ -652,7 +652,7 @@ export default function SettingsScreen({ onBack, ref }: SettingsScreenProps) {
           {phase === "verify" && (
             <>
               {copySerial !== null && (
-                <ClipboardFeedback key={copySerial} serial={copySerial} layout="nw" />
+                <ClipboardFeedback key={copySerial} serial={copySerial} />
               )}
               <p>
                 {hello ? "Type the new words again, then verify with Windows Hello." : "Type the new and previous words to confirm the change."}

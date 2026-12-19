@@ -357,44 +357,6 @@
   }
 }
 
-/* ----- Clipboard notice (shown after "Copy words") ----- */
-
-.vt-copied {
-  flex: 1 1 100%;
-  padding: 10px 14px;
-  background: var(--bg);
-  border: 1px solid var(--warning);
-  border-radius: 10px;
-  font-size: 13px;
-}
-
-.vt-copied p {
-  margin: 0;
-}
-
-.vt-blink {
-  color: var(--warning);
-  font-weight: 700;
-  animation: vt-blink 1.1s ease-in-out infinite;
-}
-
-@keyframes vt-blink {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.9;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .vt-blink {
-    animation: none;
-    text-decoration: underline;
-  }
-}
-
 /* ----- Done ----- */
 
 .vt-done p {

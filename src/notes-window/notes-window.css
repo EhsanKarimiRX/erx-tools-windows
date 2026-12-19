@@ -359,34 +359,6 @@
   gap: 6px;
 }
 
-.nw-copied {
-  margin-top: 4px;
-  font-size: 13px;
-}
-
-.nw-copied-slot {
-  min-width: 72px;
-  text-align: right;
-  font-size: 13px;
-  color: var(--text-muted);
-}
-
-.nw-blink {
-  color: var(--warning);
-  font-weight: 700;
-  animation: nw-blink 1.1s ease-in-out infinite;
-}
-
-@keyframes nw-blink {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.9;
-  }
-}
-
 .nw-method {
   display: grid;
   justify-items: start;
@@ -400,13 +372,6 @@
 .nw-method h3, .nw-method h4 {
   margin: 0;
   font-size: 16px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .nw-blink {
-    animation: none;
-    text-decoration: underline;
-  }
 }
 
 .nw-check {

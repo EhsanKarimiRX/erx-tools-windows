@@ -275,7 +275,7 @@ export default function CreateScreen({ onCreated }: CreateScreenProps) {
       {phase === "retype" && (
         <>
           {copySerial !== null && (
-            <ClipboardFeedback key={copySerial} serial={copySerial} layout="nw" />
+            <ClipboardFeedback key={copySerial} serial={copySerial} />
           )}
           <p>Type the words again to confirm that you saved them.</p>
           <textarea

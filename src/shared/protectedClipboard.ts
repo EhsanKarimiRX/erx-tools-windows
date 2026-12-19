@@ -1,7 +1,8 @@
-import { watchSelection } from "./ClipboardFeedback";
+import { ClipboardFeedback } from "./ClipboardFeedback";
+import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import type { EditorView } from "prosemirror-view";
-import { useLayoutEffect } from "react";
+import { createElement, useLayoutEffect, useState } from "react";
 import "./protectedClipboard.css";
 
 const editors = new WeakMap<Element, EditorView>();
@@ -56,38 +57,27 @@ function includesWords(selection: Selection) {
 
 // Capture before WebView2 or ProseMirror can serialize a selection into the
 // system clipboard. Only the protected Rust worker is allowed to write it.
+type Notice = { target: HTMLElement } & (
+  | { message: string }
+  | { serial: number; kind: "passphrase" | "note"; kept: boolean }
+);
+
 export function useProtectedClipboard(scope: "notes" | "vault") {
+  const [notice, setNotice] = useState<Notice | null>(null);
   useLayoutEffect(() => {
     let pending = false;
     let disposed = false;
-    let notice: HTMLElement | undefined;
     let timer: number | undefined;
 
-    let stopWatching: (() => void) | undefined;
-    function notify(message: string, serial?: number, kept = false) {
-      stopWatching?.();
+    function target() {
+      return document.querySelector<HTMLElement>("dialog[open]") ?? document.body;
+    }
+
+    function notify(message: string) {
       if (disposed) return;
       window.clearTimeout(timer);
-      notice?.remove();
-      notice = document.createElement("div");
-      notice.className = "protected-copy-notice";
-      notice.setAttribute("role", "status");
-      notice.textContent = message;
-      (document.querySelector("dialog[open]") ?? document.body).append(notice);
-      if (serial) {
-        const element = notice;
-        stopWatching = watchSelection(serial, (text, active) => {
-          if (text === null) {
-            element.remove();
-            stopWatching?.();
-          } else {
-            element.setAttribute("aria-live", active ? "off" : "polite");
-            element.textContent = kept && active ? text + " The original text was kept." : text;
-          }
-        });
-      } else {
-        timer = window.setTimeout(() => notice?.remove(), 3000);
-      }
+      setNotice({ message, target: target() });
+      timer = window.setTimeout(() => setNotice(null), 3000);
     }
 
     async function transfer(snapshot: SelectionSnapshot, cut: boolean, secret: boolean, context?: string) {
@@ -96,11 +86,9 @@ export function useProtectedClipboard(scope: "notes" | "vault") {
       try {
         const serial = await invoke<number>(secret ? "copy_passphrase_selection" : "notes_copy_text", { text: snapshot.text, context });
         if (disposed) return;
-        if (cut && !snapshot.remove?.()) {
-          notify("Copied. The original text was kept.", serial, true);
-        } else {
-          notify("Copied.", serial);
-        }
+        const kept = cut && !snapshot.remove?.();
+        window.clearTimeout(timer);
+        setNotice({ serial, target: target(), kind: secret ? "passphrase" : "note", kept });
       } catch {
         notify("Could not copy. Try again.");
       } finally {
@@ -166,13 +154,29 @@ export function useProtectedClipboard(scope: "notes" | "vault") {
     document.addEventListener("dragstart", blockDrag, true);
     return () => {
       disposed = true;
-      stopWatching?.();
       document.removeEventListener("copy", clipboard, true);
       document.removeEventListener("cut", clipboard, true);
       document.removeEventListener("keydown", shortcut, true);
       document.removeEventListener("dragstart", blockDrag, true);
       window.clearTimeout(timer);
-      notice?.remove();
     };
   }, [scope]);
+
+  if (!notice) return null;
+  if ("message" in notice) {
+    return createPortal(
+      createElement("span", { className: "clipboard-feedback clipboard-feedback--floating", role: "status" }, notice.message),
+      notice.target,
+    );
+  }
+  return createPortal(
+    createElement(ClipboardFeedback, {
+      key: notice.serial,
+      serial: notice.serial,
+      kind: notice.kind,
+      placement: "floating",
+      kept: notice.kept,
+    }),
+    notice.target,
+  );
 }

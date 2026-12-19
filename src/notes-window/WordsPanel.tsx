@@ -305,7 +305,7 @@ export default function WordsPanel({ onReady, onCancel, backup = false }: WordsP
       {phase === "retype" && (
         <>
           {copySerial !== null && (
-            <ClipboardFeedback key={copySerial} serial={copySerial} layout="nw" />
+            <ClipboardFeedback key={copySerial} serial={copySerial} />
           )}
           <p>Type the words again to confirm that you saved them.</p>
           <div className="nw-field">

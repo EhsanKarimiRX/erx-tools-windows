@@ -95,7 +95,7 @@ export default function GeneratedWords({
           Other programs can read the clipboard while the words are on it.
         </p>
         {copySerial !== null && (
-          <ClipboardFeedback key={copySerial} serial={copySerial} layout="nw" />
+          <ClipboardFeedback key={copySerial} serial={copySerial} />
         )}
       </div>
 
