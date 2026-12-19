@@ -1,3 +1,4 @@
+import { ClipboardFeedback } from "../../shared/ClipboardFeedback";
 import { useProtection } from "../protection";
 import { ArrowLeft, Check, DatabaseBackup, Monitor, Moon, Palette, ShieldCheck, Sun } from "lucide-react";
 import { currentTheme, initialTheme, updateTheme, type NotesTheme } from "../appearance";
@@ -104,7 +105,7 @@ export default function SettingsScreen({ onBack, ref }: SettingsScreenProps) {
   const [typedOld, setTypedOld] = useState("");
   const [working, setWorking] = useState(false);
   const [changeError, setChangeError] = useState<string | null>(null);
-  const [copyRound, setCopyRound] = useState<number | null>(null);
+  const [copySerial, setCopySerial] = useState<number | null>(null);
   const [oldBackupGone, setOldBackupGone] = useState(true);
 
   const changed = useRef(false);
@@ -291,7 +292,7 @@ export default function SettingsScreen({ onBack, ref }: SettingsScreenProps) {
     setSavedTick(false);
     setTypedNew("");
     setTypedOld("");
-    setCopyRound(null);
+    setCopySerial(null);
     setChangeError(null);
     void clearWords().catch(() => {
       // Best effort: the local state is already gone.
@@ -311,7 +312,7 @@ export default function SettingsScreen({ onBack, ref }: SettingsScreenProps) {
       const view = await generateWords(count);
       setInfo(view);
       setSavedTick(false);
-      setCopyRound(null);
+      setCopySerial(null);
       setPhase("words");
     } catch (problem) {
       setChangeError(toApiError(problem).message);
@@ -349,8 +350,7 @@ export default function SettingsScreen({ onBack, ref }: SettingsScreenProps) {
     setWorking(true);
     setChangeError(null);
     try {
-      await copyWords();
-      setCopyRound((round) => (round ?? 0) + 1);
+      setCopySerial(await copyWords());
     } catch (problem) {
       setChangeError(toApiError(problem).message);
     } finally {
@@ -363,7 +363,6 @@ export default function SettingsScreen({ onBack, ref }: SettingsScreenProps) {
     setChangeError(null);
     try {
       await confirmWordsSaved();
-      setCopyRound(null);
       setPhase("verify");
     } catch (problem) {
       setChangeError(toApiError(problem).message);
@@ -412,7 +411,7 @@ export default function SettingsScreen({ onBack, ref }: SettingsScreenProps) {
       setTypedNew("");
       setTypedOld("");
       setSavedTick(false);
-      setCopyRound(null);
+      setCopySerial(null);
       setPhase("done");
     } catch (problem) {
       setChangeError(toApiError(problem).message);
@@ -629,7 +628,7 @@ export default function SettingsScreen({ onBack, ref }: SettingsScreenProps) {
             <GeneratedWords
               info={info}
               working={working}
-              copyRound={copyRound}
+              copySerial={copySerial}
               savedTick={savedTick}
               onRefresh={(slot) => void handleRefresh(slot)}
               onCopy={() => void handleCopy()}
@@ -652,6 +651,9 @@ export default function SettingsScreen({ onBack, ref }: SettingsScreenProps) {
 
           {phase === "verify" && (
             <>
+              {copySerial !== null && (
+                <ClipboardFeedback key={copySerial} serial={copySerial} layout="nw" />
+              )}
               <p>
                 {hello ? "Type the new words again, then verify with Windows Hello." : "Type the new and previous words to confirm the change."}
               </p>

@@ -1,38 +1,12 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { ClipboardFeedback } from "../shared/ClipboardFeedback";
+import type { ReactNode } from "react";
 import { Copy, RefreshCw } from "lucide-react";
-import { CLIPBOARD_CLEAR_SECONDS, type WordsView } from "./types";
-
-/** Seconds left until Rust clears the clipboard; counts down once a second.
- * Display only: Rust does the clearing. Remounted for every new copy. */
-function CopyCountdown() {
-  const [left, setLeft] = useState(CLIPBOARD_CLEAR_SECONDS);
-
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      setLeft((value) => Math.max(0, value - 1));
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, []);
-
-  if (left === 0) {
-    return <>The clipboard was cleared (unless you copied something else).</>;
-  }
-
-  return (
-    <>
-      <strong>Copied.</strong>{" "}
-      <span className="nw-blink">
-        Paste anywhere within {left} {left === 1 ? "second" : "seconds"}.
-      </span>{" "}
-      Your first paste in ERX Tools clears the clipboard early.
-    </>
-  );
-}
+import type { WordsView } from "./types";
 
 interface GeneratedWordsProps {
   info: WordsView;
   working: boolean;
-  copyRound: number | null;
+  copySerial: number | null;
   savedTick: boolean;
   onRefresh: (slot: number) => void;
   onCopy: () => void;
@@ -47,7 +21,7 @@ interface GeneratedWordsProps {
 export default function GeneratedWords({
   info,
   working,
-  copyRound,
+  copySerial,
   savedTick,
   onRefresh,
   onCopy,
@@ -120,12 +94,8 @@ export default function GeneratedWords({
         <p className="nw-muted">
           Other programs can read the clipboard while the words are on it.
         </p>
-        {copyRound !== null && (
-          <div className="nw-copied" role="note">
-            <p>
-              <CopyCountdown key={copyRound} />
-            </p>
-          </div>
+        {copySerial !== null && (
+          <ClipboardFeedback key={copySerial} serial={copySerial} layout="nw" />
         )}
       </div>
 

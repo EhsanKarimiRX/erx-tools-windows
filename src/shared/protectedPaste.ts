@@ -2,6 +2,12 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
 let latest = 0;
+const subscribers = new Set<() => void>();
+
+export function subscribeClipboard(refresh: () => void) {
+  subscribers.add(refresh);
+  return () => { subscribers.delete(refresh); };
+}
 
 function remember(serial: number) {
   if (Number.isSafeInteger(serial) && serial > latest) latest = serial;
@@ -19,7 +25,10 @@ export function copyAtPaste(event: ClipboardEvent) {
 
 // Install once per WebView, including windows opened after a protected copy.
 export function installProtectedPaste() {
-  const subscription = listen<number>("protected-copy", ({ payload }) => remember(payload));
+  const subscription = listen<number>("protected-copy", ({ payload }) => {
+    remember(payload);
+    for (const refresh of subscribers) refresh();
+  });
   void subscription.then(() => invoke<number>("protected_paste")).then(remember).catch(() => undefined);
 
   function inserted(event: Event) {

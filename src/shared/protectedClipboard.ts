@@ -1,3 +1,4 @@
+import { watchSelection } from "./ClipboardFeedback";
 import { invoke } from "@tauri-apps/api/core";
 import type { EditorView } from "prosemirror-view";
 import { useLayoutEffect } from "react";
@@ -62,7 +63,9 @@ export function useProtectedClipboard(scope: "notes" | "vault") {
     let notice: HTMLElement | undefined;
     let timer: number | undefined;
 
-    function notify(message: string) {
+    let stopWatching: (() => void) | undefined;
+    function notify(message: string, serial?: number, kept = false) {
+      stopWatching?.();
       if (disposed) return;
       window.clearTimeout(timer);
       notice?.remove();
@@ -71,19 +74,32 @@ export function useProtectedClipboard(scope: "notes" | "vault") {
       notice.setAttribute("role", "status");
       notice.textContent = message;
       (document.querySelector("dialog[open]") ?? document.body).append(notice);
-      timer = window.setTimeout(() => notice?.remove(), 3000);
+      if (serial) {
+        const element = notice;
+        stopWatching = watchSelection(serial, (text, active) => {
+          if (text === null) {
+            element.remove();
+            stopWatching?.();
+          } else {
+            element.setAttribute("aria-live", active ? "off" : "polite");
+            element.textContent = kept && active ? text + " The original text was kept." : text;
+          }
+        });
+      } else {
+        timer = window.setTimeout(() => notice?.remove(), 3000);
+      }
     }
 
     async function transfer(snapshot: SelectionSnapshot, cut: boolean, secret: boolean, context?: string) {
       if (pending || !snapshot.text) return;
       pending = true;
       try {
-        await invoke(secret ? "copy_passphrase_selection" : "notes_copy_text", { text: snapshot.text, context });
+        const serial = await invoke<number>(secret ? "copy_passphrase_selection" : "notes_copy_text", { text: snapshot.text, context });
         if (disposed) return;
         if (cut && !snapshot.remove?.()) {
-          notify("Copied. The original text was kept.");
+          notify("Copied. The original text was kept.", serial, true);
         } else {
-          notify("Copied. Clipboard clears after pasting in ERX Tools or in 30 seconds.");
+          notify("Copied.", serial);
         }
       } catch {
         notify("Could not copy. Try again.");
@@ -150,6 +166,7 @@ export function useProtectedClipboard(scope: "notes" | "vault") {
     document.addEventListener("dragstart", blockDrag, true);
     return () => {
       disposed = true;
+      stopWatching?.();
       document.removeEventListener("copy", clipboard, true);
       document.removeEventListener("cut", clipboard, true);
       document.removeEventListener("keydown", shortcut, true);

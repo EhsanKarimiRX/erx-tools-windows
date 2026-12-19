@@ -30,7 +30,6 @@ Run the following matrix on Windows using disposable words and synthetic notes. 
 ### Phase 3: Unify clipboard feedback
 
 - Use Vault's complete blinking 30-second warning as the reference for passphrase copy feedback across the matrix. Audit ordinary note-copy feedback separately. Keep wording, placement, colors and countdown behavior consistent in all affected windows.
-- Tie status to actual Rust copy, expiry, replacement and cleanup results. Show retry or failure when appropriate. Avoid claiming a copy was cleared solely because a UI timer ended.
 - Test small and maximized windows, light and dark themes, keyboard access and reduced motion. Repeat security regressions after UI changes.
 
 ### Phase 4: Match Backup history controls to Automatic backups

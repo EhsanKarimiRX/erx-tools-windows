@@ -182,9 +182,54 @@ pub enum ClearResult {
     Replaced,
 }
 
+// UI snapshots contain no text, source, Windows sequence or ownership marker.
+// An expired deadline alone is never evidence that EmptyClipboard succeeded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "state", rename_all = "camelCase")]
+pub enum ClipboardStatus {
+    Active { seconds: u64 },
+    Clearing,
+    Retrying,
+    Cleared,
+    Replaced,
+    Unavailable,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Snapshot {
+    serial: u64,
+    deadline: Option<Instant>,
+    outcome: PollOutcome,
+}
+
+impl Snapshot {
+    fn status(self, serial: u64, now: Instant) -> ClipboardStatus {
+        use ClipboardStatus::*;
+        if serial == 0 || serial > self.serial {
+            return Unavailable;
+        }
+        if serial < self.serial {
+            return Replaced;
+        }
+        match self.outcome {
+            PollOutcome::Cleared => Cleared,
+            PollOutcome::Forgot => Replaced,
+            PollOutcome::ClearFailed => Retrying,
+            PollOutcome::Waiting => match self.deadline {
+                Some(end) if end > now => Active {
+                    seconds: (end - now).as_secs_f64().ceil() as u64,
+                },
+                _ => Clearing,
+            },
+            PollOutcome::Idle => Unavailable,
+        }
+    }
+}
+
 /// Only the worker owns this state. No plaintext is kept in the plan.
 pub struct ClipboardCore {
     api: Box<dyn ClipboardApi>,
+    outcome: PollOutcome,
     plan: Option<ClearPlan>,
     serial: u64,
 }
@@ -193,8 +238,17 @@ impl ClipboardCore {
     pub fn new(api: Box<dyn ClipboardApi>) -> Self {
         Self {
             api,
+            outcome: PollOutcome::Idle,
             plan: None,
             serial: 0,
+        }
+    }
+
+    fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            serial: self.serial,
+            deadline: self.plan.map(|plan| plan.deadline),
+            outcome: self.outcome,
         }
     }
 
@@ -219,6 +273,7 @@ impl ClipboardCore {
         let utf16 = encode_text(text)?;
         let sequence = self.api.write_text(&utf16)?;
         self.serial = serial;
+        self.outcome = PollOutcome::Waiting;
         let id = CopyId { source, serial };
         self.plan = Some(ClearPlan {
             id,
@@ -239,6 +294,7 @@ impl ClipboardCore {
         match decide(&plan, now, self.api.current_sequence()) {
             ClearDecision::Wait => PollOutcome::Waiting,
             ClearDecision::Forget => {
+                self.outcome = PollOutcome::Forgot;
                 self.api.forget();
                 self.plan = None;
                 PollOutcome::Forgot
@@ -259,11 +315,13 @@ impl ClipboardCore {
             Ok(ClearResult::Replaced) => PollOutcome::Forgot,
             Err(_) => {
                 // Retry at the next tick, even for an early cleanup request.
+                self.outcome = PollOutcome::ClearFailed;
                 plan.deadline = Instant::now();
                 return PollOutcome::ClearFailed;
             }
         };
         self.plan = None;
+        self.outcome = result;
         result
     }
 
@@ -593,6 +651,7 @@ struct CopyRequest {
 struct Worker {
     sender: mpsc::SyncSender<Work>,
     submitted: u64,
+    snapshot: Arc<Mutex<Snapshot>>,
     handle: JoinHandle<PollOutcome>,
 }
 
@@ -619,10 +678,21 @@ impl NotesClipboardState {
             return Ok(());
         }
         let core_serial = core.serial;
+        let snapshot = Arc::new(Mutex::new(core.snapshot()));
+        let shared = Arc::clone(&snapshot);
         let (sender, receiver) = mpsc::sync_channel::<Work>(1);
         let handle = thread::Builder::new()
             .name("notes-clipboard".into())
             .spawn(move || {
+                let sync = |core: &ClipboardCore| {
+                    let next = core.snapshot();
+                    let mut current = shared.lock().unwrap_or_else(PoisonError::into_inner);
+                    if *current != next {
+                        *current = next;
+                        drop(current);
+                        publish(next.serial);
+                    }
+                };
                 let mut next_poll = Instant::now() + POLL_INTERVAL;
                 loop {
                     match receiver.recv_timeout(next_poll.saturating_duration_since(Instant::now()))
@@ -637,8 +707,8 @@ impl NotesClipboardState {
                             drop(request.text);
                             if let Ok(id) = &result {
                                 published.store(id.serial, Ordering::Release);
-                                publish(id.serial);
                             }
+                            sync(&core);
                             let _ = request.reply.send(result);
                         }
                         Ok(Work::Pasted(serial)) => {
@@ -664,14 +734,28 @@ impl NotesClipboardState {
                         core.poll(Instant::now());
                         next_poll = Instant::now() + POLL_INTERVAL;
                     }
+                    sync(&core);
                 }
             })?;
         *worker = Some(Worker {
             sender,
             handle,
             submitted: core_serial,
+            snapshot,
         });
         Ok(())
+    }
+
+    pub(super) fn status(&self, serial: u64) -> ClipboardStatus {
+        let guard = self.worker.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(worker) = guard.as_ref().filter(|w| !w.handle.is_finished()) else {
+            return ClipboardStatus::Unavailable;
+        };
+        let snapshot = *worker
+            .snapshot
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        snapshot.status(serial, Instant::now())
     }
 
     pub(super) fn watermark(&self) -> u64 {
@@ -726,7 +810,7 @@ impl NotesClipboardState {
         &self,
         source: CopySource,
         text: Zeroizing<String>,
-    ) -> impl Future<Output = Result<(), NotesCommandError>> + use<> {
+    ) -> impl Future<Output = Result<u64, NotesCommandError>> + use<> {
         let (reply, receiver) = mpsc::channel();
         let submitted = self.submit(source, text, reply);
         async move {
@@ -735,7 +819,7 @@ impl NotesClipboardState {
                 .await
                 .map_err(|_| NotesCommandError::internal())?
                 .unwrap_or(Err(ClipboardError::Unavailable))
-                .map(|_| ())
+                .map(|id| id.serial)
                 .map_err(error_to_command_error)
         }
     }
@@ -763,6 +847,21 @@ impl NotesClipboardState {
         drop(worker.sender);
         worker.handle.join().unwrap_or(PollOutcome::ClearFailed)
     }
+}
+
+#[tauri::command(async)]
+pub fn protected_clipboard_status(
+    window: tauri::Window,
+    clipboard: State<'_, NotesClipboardState>,
+    serial: u64,
+) -> Result<ClipboardStatus, NotesCommandError> {
+    if input_source(window.label()).is_none() {
+        return Err(NotesCommandError {
+            code: "wrong_window".into(),
+            message: "Clipboard unavailable in this window.".into(),
+        });
+    }
+    Ok(clipboard.status(serial))
 }
 
 /// Bootstrap a newly opened window or acknowledge insertion of a particular
@@ -825,7 +924,7 @@ pub async fn copy_passphrase_selection(
     window: tauri::Window,
     clipboard: State<'_, NotesClipboardState>,
     text: String,
-) -> Result<(), NotesCommandError> {
+) -> Result<u64, NotesCommandError> {
     let text = Zeroizing::new(text);
     let source = input_source(window.label()).ok_or_else(|| NotesCommandError {
         code: "wrong_window".to_string(),
@@ -846,7 +945,7 @@ pub async fn notes_copy_text(
     clipboard: State<'_, NotesClipboardState>,
     notes: State<'_, NotesState>,
     text: String,
-) -> Result<(), NotesCommandError> {
+) -> Result<u64, NotesCommandError> {
     if !check_window_label(window.label()) {
         return Err(NotesCommandError {
             code: "wrong_window".to_string(),
@@ -870,7 +969,7 @@ pub async fn notes_copy_words(
     window: tauri::Window,
     clipboard: State<'_, NotesClipboardState>,
     notes: State<'_, NotesState>,
-) -> Result<(), NotesCommandError> {
+) -> Result<u64, NotesCommandError> {
     if !check_window_label(window.label()) {
         return Err(NotesCommandError {
             code: "wrong_window".to_string(),
@@ -889,7 +988,7 @@ pub async fn notes_export_copy_words(
     window: tauri::Window,
     clipboard: State<'_, NotesClipboardState>,
     notes: State<'_, NotesState>,
-) -> Result<(), NotesCommandError> {
+) -> Result<u64, NotesCommandError> {
     if !check_window_label(window.label()) {
         return Err(NotesCommandError {
             code: "wrong_window".to_string(),
@@ -903,4 +1002,30 @@ pub async fn notes_export_copy_words(
         ))
     })?
     .await
+}
+
+#[test]
+fn deadline_is_not_a_clear_confirmation() {
+    let now = Instant::now();
+    let snapshot = Snapshot {
+        serial: 1,
+        deadline: Some(now + CLEAR_AFTER),
+        outcome: PollOutcome::Waiting,
+    };
+    assert_eq!(
+        snapshot.status(1, now),
+        ClipboardStatus::Active { seconds: 30 }
+    );
+    assert_eq!(
+        snapshot.status(1, now + CLEAR_AFTER - Duration::from_millis(1)),
+        ClipboardStatus::Active { seconds: 1 }
+    );
+    assert_eq!(
+        snapshot.status(1, now + CLEAR_AFTER),
+        ClipboardStatus::Clearing
+    );
+    assert_eq!(
+        snapshot.status(1, now + CLEAR_AFTER * 2),
+        ClipboardStatus::Clearing
+    );
 }

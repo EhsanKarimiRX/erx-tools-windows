@@ -408,7 +408,7 @@ fn input_copy_is_scoped_to_the_calling_window() {
 #[test]
 fn c12_source_scan_clipboard() {
     let source = include_str!("clipboard.rs");
-    assert_eq!(source.matches("#[tauri::command").count(), 5);
+    assert_eq!(source.matches("#[tauri::command").count(), 6);
     assert_eq!(source.matches("pub async fn notes_copy_text(").count(), 1);
     assert_eq!(source.matches("pub async fn notes_copy_words(").count(), 1);
     assert_eq!(
@@ -588,7 +588,7 @@ fn c15_sequence_read_after_close() {
 fn worker_copy(
     service: &super::clipboard::NotesClipboardState,
     text: &str,
-) -> Result<(), NotesCommandError> {
+) -> Result<u64, NotesCommandError> {
     tauri::async_runtime::block_on(service.copy_protected(
         CopySource::NotesText,
         zeroize::Zeroizing::new(text.to_owned()),
@@ -863,4 +863,46 @@ fn forced_exit_guard() {
             }
         }
     }
+}
+
+#[test]
+fn clipboard_status_tracks_actual_cleanup_and_replacements() {
+    use super::clipboard::{ClipboardStatus as S, NotesClipboardState};
+    let service = NotesClipboardState::default();
+    assert_eq!(service.status(1), S::Unavailable);
+    let (state, core) = fake(7);
+    service.start(core).unwrap();
+    let first = worker_copy(&service, "fixture").unwrap();
+    assert!(matches!(
+        service.status(first),
+        S::Active { seconds: 1..=30 }
+    ));
+    assert!(worker_copy(&service, "").is_err());
+    assert!(matches!(service.status(first), S::Active { .. }));
+    let second = worker_copy(&service, "fixture").unwrap();
+    assert_eq!(service.status(first), S::Replaced);
+    service.pasted(first);
+    assert!(matches!(service.status(second), S::Active { .. }));
+    state.lock().unwrap().clear_error = Some(ClipboardError::Busy);
+    service.pasted(second);
+    let wait = |expected| {
+        let start = Instant::now();
+        while service.status(second) != expected {
+            assert!(start.elapsed() < 3 * POLL_INTERVAL);
+            std::thread::sleep(OPEN_DELAY);
+        }
+    };
+    wait(S::Retrying);
+    state.lock().unwrap().clear_error = None;
+    wait(S::Cleared);
+    let third = worker_copy(&service, "fixture").unwrap();
+    state.lock().unwrap().sequence += 1;
+    service.pasted(third);
+    let start = Instant::now();
+    while service.status(third) != S::Replaced {
+        assert!(start.elapsed() < 3 * POLL_INTERVAL);
+        std::thread::sleep(OPEN_DELAY);
+    }
+    assert_eq!(service.stop(), PollOutcome::Idle);
+    assert_eq!(service.status(third), S::Unavailable);
 }

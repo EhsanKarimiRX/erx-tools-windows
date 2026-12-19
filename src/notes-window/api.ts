@@ -314,9 +314,9 @@ export async function exportClearWords(): Promise<void> {
   }
 }
 
-export async function exportCopyWords(): Promise<void> {
+export async function exportCopyWords(): Promise<number> {
   try {
-    return await invoke<void>("notes_export_copy_words");
+    return await invoke<number>("notes_export_copy_words");
   } catch (error) {
     throw toApiError(error);
   }
@@ -352,17 +352,17 @@ export async function cancelImport(): Promise<void> {
   }
 }
 
-export async function copyText(text: string): Promise<void> {
+export async function copyText(text: string): Promise<number> {
   try {
-    return await invoke<void>("notes_copy_text", { text });
+    return await invoke<number>("notes_copy_text", { text });
   } catch (error) {
     throw toApiError(error);
   }
 }
 
-export async function copyWords(): Promise<void> {
+export async function copyWords(): Promise<number> {
   try {
-    return await invoke<void>("notes_copy_words");
+    return await invoke<number>("notes_copy_words");
   } catch (error) {
     throw toApiError(error);
   }

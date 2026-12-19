@@ -19,9 +19,6 @@ export const MIN_WORDS = 6;
 export const MAX_WORDS = 12;
 export const DEFAULT_WORDS = 10;
 
-/** The clipboard is wiped this long after the passphrase was copied. */
-export const CLIPBOARD_CLEAR_MS = 30_000;
-
 export interface StrengthInfo {
   bits: number;
   groverBits: number;

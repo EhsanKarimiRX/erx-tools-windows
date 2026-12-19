@@ -1,3 +1,4 @@
+import { ClipboardFeedback } from "../../shared/ClipboardFeedback";
 import { useProtection } from "../protection";
 import { useEffect, useRef, useState } from "react";
 import GeneratedWords from "../GeneratedWords";
@@ -47,7 +48,7 @@ export default function CreateScreen({ onCreated }: CreateScreenProps) {
   const [typed, setTyped] = useState("");
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [copyRound, setCopyRound] = useState<number | null>(null);
+  const [copySerial, setCopySerial] = useState<number | null>(null);
   const created = useRef(false);
 
   // Leaving without success: ask Rust to forget its words too. Best effort;
@@ -84,7 +85,7 @@ export default function CreateScreen({ onCreated }: CreateScreenProps) {
       const view = await generateWords(count);
       setInfo(view);
       setSavedTick(false);
-      setCopyRound(null);
+      setCopySerial(null);
       setPhase("words");
     } catch (problem) {
       setError(toApiError(problem).message);
@@ -122,8 +123,7 @@ export default function CreateScreen({ onCreated }: CreateScreenProps) {
     setWorking(true);
     setError(null);
     try {
-      await copyWords();
-      setCopyRound((round) => (round ?? 0) + 1);
+      setCopySerial(await copyWords());
     } catch (problem) {
       setError(toApiError(problem).message);
     } finally {
@@ -136,7 +136,6 @@ export default function CreateScreen({ onCreated }: CreateScreenProps) {
     setError(null);
     try {
       await confirmWordsSaved();
-      setCopyRound(null);
       setPhase("retype");
     } catch (problem) {
       setError(toApiError(problem).message);
@@ -172,7 +171,7 @@ export default function CreateScreen({ onCreated }: CreateScreenProps) {
       setInfo(null);
       setTyped("");
       setSavedTick(false);
-      setCopyRound(null);
+      setCopySerial(null);
       setWorking(false);
       onCreated();
     } catch (problem) {
@@ -186,7 +185,7 @@ export default function CreateScreen({ onCreated }: CreateScreenProps) {
     setInfo(null);
     setSavedTick(false);
     setTyped("");
-    setCopyRound(null);
+    setCopySerial(null);
     setError(null);
     void clearWords().catch(() => {
       // Best effort: the local state is already gone.
@@ -263,7 +262,7 @@ export default function CreateScreen({ onCreated }: CreateScreenProps) {
         <GeneratedWords
           info={info}
           working={working}
-          copyRound={copyRound}
+          copySerial={copySerial}
           savedTick={savedTick}
           onRefresh={(slot) => void handleRefresh(slot)}
           onCopy={() => void handleCopy()}
@@ -275,6 +274,9 @@ export default function CreateScreen({ onCreated }: CreateScreenProps) {
 
       {phase === "retype" && (
         <>
+          {copySerial !== null && (
+            <ClipboardFeedback key={copySerial} serial={copySerial} layout="nw" />
+          )}
           <p>Type the words again to confirm that you saved them.</p>
           <textarea
             className="nw-textarea"

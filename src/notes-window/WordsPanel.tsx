@@ -1,3 +1,4 @@
+import { ClipboardFeedback } from "../shared/ClipboardFeedback";
 /** Words panel of the export flow.
  *
  * The words live only in this component's React state. Rust keeps the copy it
@@ -60,7 +61,7 @@ export default function WordsPanel({ onReady, onCancel, backup = false }: WordsP
   const [typed, setTyped] = useState("");
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [copyRound, setCopyRound] = useState<number | null>(null);
+  const [copySerial, setCopySerial] = useState<number | null>(null);
   // Set right before onReady(), so a normal hand-off does not clear the words
   // Rust just confirmed. The parent exports next; Rust wipes them itself.
   const readyRef = useRef(false);
@@ -96,7 +97,7 @@ export default function WordsPanel({ onReady, onCancel, backup = false }: WordsP
     setInfo(null);
     setTyped("");
     setSavedTick(false);
-    setCopyRound(null);
+    setCopySerial(null);
   }
 
   /** Shared catch handling: show the message, and leave the panel when the
@@ -116,7 +117,7 @@ export default function WordsPanel({ onReady, onCancel, backup = false }: WordsP
       const view = await exportGenerateWords(count);
       setInfo(view);
       setSavedTick(false);
-      setCopyRound(null);
+      setCopySerial(null);
       setPhase("words");
     } catch (problem) {
       handleProblem(problem);
@@ -154,8 +155,7 @@ export default function WordsPanel({ onReady, onCancel, backup = false }: WordsP
     setWorking(true);
     setError(null);
     try {
-      await exportCopyWords();
-      setCopyRound((round) => (round ?? 0) + 1);
+      setCopySerial(await exportCopyWords());
     } catch (problem) {
       handleProblem(problem);
     } finally {
@@ -168,7 +168,6 @@ export default function WordsPanel({ onReady, onCancel, backup = false }: WordsP
     setError(null);
     try {
       await exportConfirmWordsSaved();
-      setCopyRound(null);
       setPhase("retype");
     } catch (problem) {
       handleProblem(problem);
@@ -283,7 +282,7 @@ export default function WordsPanel({ onReady, onCancel, backup = false }: WordsP
         <GeneratedWords
           info={info}
           working={working}
-          copyRound={copyRound}
+          copySerial={copySerial}
           savedTick={savedTick}
           onRefresh={(slot) => void handleRefresh(slot)}
           onCopy={() => void handleCopy()}
@@ -305,6 +304,9 @@ export default function WordsPanel({ onReady, onCancel, backup = false }: WordsP
 
       {phase === "retype" && (
         <>
+          {copySerial !== null && (
+            <ClipboardFeedback key={copySerial} serial={copySerial} layout="nw" />
+          )}
           <p>Type the words again to confirm that you saved them.</p>
           <div className="nw-field">
             <label htmlFor="nw-export-retype">Your words</label>

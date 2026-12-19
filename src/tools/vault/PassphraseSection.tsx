@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { ClipboardFeedback } from "../../shared/ClipboardFeedback";
+import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Copy, RefreshCw } from "lucide-react";
 import ProgressBar from "../../shared/ProgressBar";
 import type { PassphraseInfo, RefreshResult } from "./types";
-import { CLIPBOARD_CLEAR_MS, DEFAULT_WORDS, MAX_WORDS, MIN_WORDS, errorText } from "./types";
+import { DEFAULT_WORDS, MAX_WORDS, MIN_WORDS, errorText } from "./types";
 
 interface PassphraseSectionProps {
   /** True while an encryption is running: nothing may change. */
@@ -17,22 +18,6 @@ const WORD_COUNTS: number[] = Array.from(
   (_unused, index) => MIN_WORDS + index,
 );
 
-/** Seconds left until the clipboard is wiped; counts down once a second. */
-function ClipboardCountdown() {
-  const [left, setLeft] = useState(CLIPBOARD_CLEAR_MS / 1000);
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      setLeft((value) => Math.max(0, value - 1));
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, []);
-  return (
-    <>
-      {left} {left === 1 ? "second" : "seconds"}
-    </>
-  );
-}
-
 /** Passphrase generation: random words from Rust, replace single words (at
  * most 3 times each), copy, and the mandatory "I saved it" confirmation.
  * The words are only for display; encryption reads them from Rust. */
@@ -44,20 +29,8 @@ export default function PassphraseSection({
   const [info, setInfo] = useState<PassphraseInfo | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [working, setWorking] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const [copyRound, setCopyRound] = useState(0);
+  const [copySerial, setCopySerial] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const clearTimer = useRef<number | null>(null);
-
-  // The timer only updates the UI. Rust owns clipboard expiry.
-  useEffect(() => {
-    return () => {
-      if (clearTimer.current !== null) {
-        window.clearTimeout(clearTimer.current);
-        clearTimer.current = null;
-      }
-    };
-  }, []);
 
   const generate = async () => {
     setWorking(true);
@@ -66,7 +39,7 @@ export default function PassphraseSection({
       const next = await invoke<PassphraseInfo>("vault_generate_passphrase", { count });
       setInfo(next);
       setConfirmed(false);
-      setCopied(false);
+      setCopySerial(null);
       onConfirmedChange(false);
     } catch (problem) {
       setError(errorText(problem));
@@ -119,14 +92,7 @@ export default function PassphraseSection({
     setWorking(true);
     setError(null);
     try {
-      await invoke("vault_copy_passphrase");
-      if (clearTimer.current !== null) window.clearTimeout(clearTimer.current);
-      setCopied(true);
-      setCopyRound((round) => round + 1);
-      clearTimer.current = window.setTimeout(() => {
-        clearTimer.current = null;
-        setCopied(false);
-      }, CLIPBOARD_CLEAR_MS);
+      setCopySerial(await invoke<number>("vault_copy_passphrase"));
     } catch (problem) {
       setError(errorText(problem));
     } finally {
@@ -242,16 +208,8 @@ export default function PassphraseSection({
             >
               <Copy size={14} aria-hidden="true" /> Copy words
             </button>
-            {copied && (
-              <div className="vt-copied" role="note">
-                <p>
-                  <strong>Copied.</strong>{" "}
-                  <span className="vt-blink">
-                    Paste anywhere within <ClipboardCountdown key={copyRound} />.
-                  </span>{" "}
-                  Your first paste in ERX Tools clears the clipboard early.
-                </p>
-              </div>
+            {copySerial !== null && (
+              <ClipboardFeedback key={copySerial} serial={copySerial} layout="vt" />
             )}
           </div>
 

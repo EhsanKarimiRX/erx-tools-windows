@@ -254,7 +254,7 @@ pub async fn vault_copy_passphrase(
     window: tauri::Window,
     state: State<'_, VaultState>,
     clipboard: State<'_, NotesClipboardState>,
-) -> Result<(), ToolError> {
+) -> Result<u64, ToolError> {
     check_window(&window)?;
     let pending = {
         let session = state.lock_session()?;

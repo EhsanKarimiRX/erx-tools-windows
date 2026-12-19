@@ -1,3 +1,4 @@
+import { ClipboardFeedback } from "../../shared/ClipboardFeedback";
 /** The notes screen: the note list on the left, the editor on the right.
  * Edits are debounced and sent to Rust; the shell owns the save indicator. */
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
@@ -28,7 +29,6 @@ import type { ExportPassphraseMode, LineStyle, NoteListItem } from "../types";
 
 const SEARCH_DEBOUNCE_MS = 200;
 const UPDATE_DEBOUNCE_MS = 400;
-const COPIED_MS = 2_000;
 const EXPORT_STATUS_MS = 2_000;
 
 type ExportFormat = "txt" | "md" | "erxnote";
@@ -85,7 +85,7 @@ export default function NotesScreen({ onDirty, onSaved, onSaveFailed, ref, trans
   const [actionWorking, setWorking] = useState(false);
   const working = actionWorking || transitioning || !visible;
   const [error, setError] = useState<string | null>(null);
-  const [copiedUntil, setCopiedUntil] = useState<number | null>(null);
+  const [copySerial, setCopySerial] = useState<number | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportMessage, setExportMessage] = useState<string | null>(null);
   const [exportDialogId, setExportDialogId] = useState<string | null>(null);
@@ -141,14 +141,6 @@ export default function NotesScreen({ onDirty, onSaved, onSaveFailed, ref, trans
       titleRef.current?.focus();
     }
   }, [selectedId, working]);
-
-  // Hide the copy confirmation after two seconds.
-  useEffect(() => {
-    if (copiedUntil === null) return;
-    const remaining = Math.max(0, copiedUntil - Date.now());
-    const timer = window.setTimeout(() => setCopiedUntil(null), remaining);
-    return () => window.clearTimeout(timer);
-  }, [copiedUntil]);
 
   // Drop the export confirmation timer when the screen goes away.
   useEffect(() => {
@@ -338,7 +330,7 @@ export default function NotesScreen({ onDirty, onSaved, onSaveFailed, ref, trans
   function activate(id: string | null) {
     selectedIdRef.current = id;
     setSelectedId(id);
-    setCopiedUntil(null);
+    setCopySerial(null);
     setExportOpen(false);
     setExportMessage(null);
     clearExportTimer();
@@ -461,8 +453,7 @@ export default function NotesScreen({ onDirty, onSaved, onSaveFailed, ref, trans
     setWorking(true);
     setError(null);
     try {
-      await copyText(copyValue);
-      setCopiedUntil(Date.now() + COPIED_MS);
+      setCopySerial(await copyText(copyValue));
     } catch (copyError) {
       setError(toApiError(copyError).message);
     } finally {
@@ -667,14 +658,8 @@ export default function NotesScreen({ onDirty, onSaved, onSaveFailed, ref, trans
                         >
                           <Copy size={16} aria-hidden="true" />
                         </button>
-                        {copiedUntil !== null && (
-                          <span
-                            className="nw-popup"
-                            role="status"
-                            aria-live="polite"
-                          >
-                            Copied.
-                          </span>
+                        {copySerial !== null && (
+                          <ClipboardFeedback key={copySerial} serial={copySerial} layout="note" />
                         )}
                       </span>
                     </div>

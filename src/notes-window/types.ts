@@ -128,11 +128,6 @@ export interface NotesApiError {
   message: string;
 }
 
-/** How long Rust keeps the copied words on the clipboard. Display only: Rust
- * does the clearing. Must match CLEAR_AFTER in
- * src-tauri/src/tools/notes/clipboard.rs. */
-export const CLIPBOARD_CLEAR_SECONDS = 30;
-
 /** Smallest and largest number of words the create screen offers. */
 export const MIN_WORDS = 5;
 export const MAX_WORDS = 12;
