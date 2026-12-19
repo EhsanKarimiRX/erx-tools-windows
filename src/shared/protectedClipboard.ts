@@ -83,7 +83,7 @@ export function useProtectedClipboard(scope: "notes" | "vault") {
         if (cut && !snapshot.remove?.()) {
           notify("Copied. The original text was kept.");
         } else {
-          notify("Copied. Clipboard clears in 30 seconds.");
+          notify("Copied. Clipboard clears after pasting in ERX Tools or in 30 seconds.");
         }
       } catch {
         notify("Could not copy. Try again.");

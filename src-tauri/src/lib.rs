@@ -144,6 +144,7 @@ pub fn run() {
             tools::notes::window::notes_open_window,
             tools::notes::window::notes_close_window,
             // Secure Notes clipboard: Rust writes the selected text.
+            tools::notes::clipboard::protected_paste,
             tools::notes::clipboard::copy_passphrase_selection,
             tools::notes::clipboard::notes_copy_text,
             tools::notes::clipboard::notes_copy_words,

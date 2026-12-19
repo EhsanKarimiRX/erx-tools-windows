@@ -408,7 +408,7 @@ fn input_copy_is_scoped_to_the_calling_window() {
 #[test]
 fn c12_source_scan_clipboard() {
     let source = include_str!("clipboard.rs");
-    assert_eq!(source.matches("#[tauri::command").count(), 4);
+    assert_eq!(source.matches("#[tauri::command").count(), 5);
     assert_eq!(source.matches("pub async fn notes_copy_text(").count(), 1);
     assert_eq!(source.matches("pub async fn notes_copy_words(").count(), 1);
     assert_eq!(
@@ -738,4 +738,62 @@ fn real_worker_session_cleanup() {
         std::thread::sleep(OPEN_DELAY);
     }
     assert_eq!(service.stop(), PollOutcome::Idle);
+}
+
+#[test]
+fn paste_requires_exact_current_copy_and_ignores_duplicates() {
+    let service = super::clipboard::NotesClipboardState::default();
+    let (state, core) = fake(7);
+    service.start(core).unwrap();
+    worker_copy(&service, "same").unwrap();
+    let first = service.watermark();
+    worker_copy(&service, "same").unwrap();
+    let second = service.watermark();
+    service.pasted(first);
+    service.pasted(second + 1);
+    service.pasted(0);
+    assert_eq!(service.stop(), PollOutcome::Cleared);
+    assert_eq!(clears(&state), 1);
+
+    let service = super::clipboard::NotesClipboardState::default();
+    let (state, core) = fake(8);
+    service.start(core).unwrap();
+    worker_copy(&service, "fixture").unwrap();
+    let serial = service.watermark();
+    service.pasted(serial);
+    service.pasted(serial);
+    assert_eq!(service.stop(), PollOutcome::Idle);
+    assert_eq!(clears(&state), 1);
+}
+
+#[test]
+fn paste_after_external_replacement_preserves_foreign_text() {
+    let service = super::clipboard::NotesClipboardState::default();
+    let (state, core) = fake(7);
+    service.start(core).unwrap();
+    worker_copy(&service, "fixture").unwrap();
+    state.lock().unwrap().sequence += 1;
+    service.pasted(service.watermark());
+    assert_eq!(service.stop(), PollOutcome::Idle);
+    assert_eq!(clears(&state), 0);
+}
+
+#[test]
+#[ignore = "uses the real Windows clipboard"]
+fn real_worker_paste_acknowledgement() {
+    let service = super::clipboard::NotesClipboardState::default();
+    service.start(ClipboardCore::default()).unwrap();
+    let text = format!("ERX-test-{}", random_hex(8).unwrap());
+    worker_copy(&service, &text).unwrap();
+    let old = service.watermark();
+    worker_copy(&service, &text).unwrap();
+    service.pasted(old);
+    assert!(text_matches(&text));
+    service.pasted(service.watermark());
+    assert_eq!(service.stop(), PollOutcome::Idle);
+    // SAFETY: querying a standard format requires no pointers.
+    assert_eq!(
+        unsafe { IsClipboardFormatAvailable(CF_UNICODETEXT as u32) },
+        0
+    );
 }

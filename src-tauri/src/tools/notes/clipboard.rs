@@ -12,11 +12,12 @@
 //! history really skips the text is proven by hand (Win+V), not by unit
 //! tests. Real clipboard tests require disposable data and explicit selection.
 
-use std::sync::{Mutex, PoisonError, mpsc};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use windows_sys::Win32::Foundation::{GlobalFree, HWND};
 use windows_sys::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber,
@@ -542,6 +543,7 @@ pub(crate) fn cleanup(window: &tauri::Window, scope: Scope) -> Cleanup {
 enum Work {
     Copy(CopyRequest),
     Clear(Scope, u64),
+    Pasted(u64),
 }
 
 struct CopyRequest {
@@ -560,10 +562,21 @@ struct Worker {
 #[derive(Default)]
 pub struct NotesClipboardState {
     worker: Mutex<Option<Worker>>,
+    published: Arc<AtomicU64>,
 }
 
 impl NotesClipboardState {
-    pub(super) fn start(&self, mut core: ClipboardCore) -> std::io::Result<()> {
+    #[cfg(test)]
+    pub(super) fn start(&self, core: ClipboardCore) -> std::io::Result<()> {
+        self.start_with(core, |_| {})
+    }
+
+    fn start_with(
+        &self,
+        mut core: ClipboardCore,
+        publish: impl Fn(u64) + Send + 'static,
+    ) -> std::io::Result<()> {
+        let published = Arc::clone(&self.published);
         let mut worker = self.worker.lock().unwrap_or_else(PoisonError::into_inner);
         if worker.is_some() {
             return Ok(());
@@ -585,7 +598,18 @@ impl NotesClipboardState {
                                 request.serial,
                             );
                             drop(request.text);
+                            if let Ok(id) = &result {
+                                published.store(id.serial, Ordering::Release);
+                                publish(id.serial);
+                            }
                             let _ = request.reply.send(result);
+                        }
+                        Ok(Work::Pasted(serial)) => {
+                            if let Some(plan) = &core.plan
+                                && plan.id.serial == serial
+                            {
+                                core.clear_now(plan.id);
+                            }
                         }
                         Ok(Work::Clear(scope, through)) => {
                             if let Some(plan) = &core.plan
@@ -679,6 +703,17 @@ impl NotesClipboardState {
         }
     }
 
+    pub(super) fn pasted(&self, serial: u64) {
+        // Check again in the worker in case another copy is already queued.
+        if serial == 0 || serial != self.published.load(Ordering::Acquire) {
+            return;
+        }
+        let worker = self.worker.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(worker) = worker.as_ref() {
+            let _ = worker.sender.send(Work::Pasted(serial));
+        }
+    }
+
     pub(super) fn stop(&self) -> PollOutcome {
         let Some(worker) = self
             .worker
@@ -693,10 +728,34 @@ impl NotesClipboardState {
     }
 }
 
+/// Bootstrap a newly opened window or acknowledge insertion of a particular
+/// copy. Only a serial crosses IPC, never the pasted content or Windows marker.
+/// The last serial can outlive its plan and is not a clipboard status indicator.
+#[tauri::command(async)]
+pub fn protected_paste(
+    window: tauri::Window,
+    clipboard: State<'_, NotesClipboardState>,
+    serial: Option<u64>,
+) -> Result<u64, NotesCommandError> {
+    if input_source(window.label()).is_none() {
+        return Err(NotesCommandError {
+            code: "wrong_window".into(),
+            message: "Clipboard unavailable in this window.".into(),
+        });
+    }
+    if let Some(serial) = serial {
+        clipboard.pasted(serial);
+    }
+    Ok(clipboard.published.load(Ordering::Acquire))
+}
+
 pub fn init(app: &AppHandle) {
+    let handle = app.clone();
     if app
         .state::<NotesClipboardState>()
-        .start(ClipboardCore::default())
+        .start_with(ClipboardCore::default(), move |serial| {
+            let _ = handle.emit("protected-copy", serial);
+        })
         .is_err()
     {
         eprintln!("Protected clipboard unavailable: cleanup worker failed to start.");

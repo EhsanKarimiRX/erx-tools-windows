@@ -1,3 +1,4 @@
+import { acknowledgePaste, copyAtPaste } from "../shared/protectedPaste";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AlignLeft, AlignRight, Heading3, List, ListChecks, ListOrdered } from "lucide-react";
 import { documentFor, isCheck, readDocument, schema, type Format } from "./editorDocument";
@@ -113,7 +114,13 @@ export default function NoteEditor(props: Props) {
         paste(view, event) {
           event.preventDefault();
           const text = event.clipboardData?.getData("text/plain");
-          if (text && view.editable) view.pasteText(text.replace(/\r\n?/g, "\n"));
+          if (text && view.editable) {
+            const serial = copyAtPaste(event);
+            const before = view.state.doc;
+            if (view.pasteText(text.replace(/\r\n?/g, "\n")) && view.state.doc !== before) {
+              acknowledgePaste(serial);
+            }
+          }
           return true;
         },
         drop: (_, event) => { event.preventDefault(); return true; },

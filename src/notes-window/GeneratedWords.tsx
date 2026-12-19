@@ -22,10 +22,9 @@ function CopyCountdown() {
     <>
       <strong>Copied.</strong>{" "}
       <span className="nw-blink">
-        The clipboard will be cleared in {left} seconds.
+        Paste anywhere within {left} {left === 1 ? "second" : "seconds"}.
       </span>{" "}
-      After that the words can no longer be pasted, so paste them somewhere safe
-      first (a note or a document) or write them down.
+      Your first paste in ERX Tools clears the clipboard early.
     </>
   );
 }

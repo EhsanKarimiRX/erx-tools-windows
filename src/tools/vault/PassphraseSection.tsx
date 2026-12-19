@@ -247,10 +247,9 @@ export default function PassphraseSection({
                 <p>
                   <strong>Copied.</strong>{" "}
                   <span className="vt-blink">
-                    The clipboard will be cleared in <ClipboardCountdown key={copyRound} />.
+                    Paste anywhere within <ClipboardCountdown key={copyRound} />.
                   </span>{" "}
-                  After that the words can no longer be pasted, so paste them somewhere
-                  safe first (a note or a document) or write them down.
+                  Your first paste in ERX Tools clears the clipboard early.
                 </p>
               </div>
             )}
