@@ -8,6 +8,14 @@ A small, offline toolbox for Windows. Every tool opens from a simple square tile
 
 > **Early beta.** ERX Tools is new and is being tested with friends. Installers are on the [Releases page](https://github.com/EhsanKarimiRX/erx-tools-windows/releases) (see [Download](#download)). So far it has only been tested on Windows 11 (see [Tested on](#tested-on)).
 
+## What's new in v0.5.8
+
+- **System Manager** now opens and closes hardware details, Awake options, and extra commands smoothly. Awake and Quick Launch messages make room as they appear, and the Awake table shows previous timeouts beside the current values.
+- **Quantum Resistance Vault** animates the generated words and feedback in Encrypt and Decrypt. The saved-passphrase button stays visible after confirmation.
+- **Secure Notes** animates editor menus and feedback. Cancel and Start over sit at the bottom of passphrase screens where those actions are available.
+
+The added animations respect Windows' reduced-motion preference. See the [v0.5.8 release notes](docs/releases/v0.5.8.md) for details.
+
 ## Why ERX Tools
 
 - **Offline by design.** No telemetry and no remote content. The only network request is the update check, and only when you click it (see Privacy and security).
