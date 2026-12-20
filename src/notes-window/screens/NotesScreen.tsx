@@ -1,3 +1,4 @@
+import NotesReveal from "../NotesReveal";
 import { ClipboardFeedback } from "../../shared/ClipboardFeedback";
 /** The notes screen: the note list on the left, the editor on the right.
  * Edits are debounced and sent to Rust; the shell owns the save indicator. */
@@ -520,7 +521,7 @@ export default function NotesScreen({ onDirty, onSaved, onSaveFailed, ref, trans
         <div className="nw-pane-head">
           <h2 className="nw-pane-title">List of notes</h2>
         </div>
-        {!active && error && <p className="nw-error" role="alert">{error}</p>}
+        {!active && error && <NotesReveal><p className="nw-error" role="alert">{error}</p></NotesReveal>}
         <input
           type="search"
           className="nw-search"
@@ -683,31 +684,29 @@ export default function NotesScreen({ onDirty, onSaved, onSaveFailed, ref, trans
                         <Download size={14} aria-hidden="true" />
                         Export
                       </button>
-                      {exportOpen && (
-                        <div className="nw-export-menu">
-                          <button
-                            type="button"
-                            className="nw-export-option"
-                            onClick={() => void handleExport("txt")}
-                          >
-                            Text (.txt)
-                          </button>
-                          <button
-                            type="button"
-                            className="nw-export-option"
-                            onClick={() => void handleExport("md")}
-                          >
-                            Markdown (.md)
-                          </button>
-                          <button
-                            type="button"
-                            className="nw-export-option"
-                            onClick={() => void handleExport("erxnote")}
-                          >
-                            Encrypted (.erxnote)
-                          </button>
-                        </div>
-                      )}
+                      <div className="nw-export-menu" data-open={exportOpen} inert={!exportOpen}>
+                        <button
+                          type="button"
+                          className="nw-export-option"
+                          onClick={() => void handleExport("txt")}
+                        >
+                          Text (.txt)
+                        </button>
+                        <button
+                          type="button"
+                          className="nw-export-option"
+                          onClick={() => void handleExport("md")}
+                        >
+                          Markdown (.md)
+                        </button>
+                        <button
+                          type="button"
+                          className="nw-export-option"
+                          onClick={() => void handleExport("erxnote")}
+                        >
+                          Encrypted (.erxnote)
+                        </button>
+                      </div>
                       {exportMessage !== null && (
                         <span className="nw-popup" role="status" aria-live="polite">
                           {exportMessage}
@@ -721,9 +720,11 @@ export default function NotesScreen({ onDirty, onSaved, onSaveFailed, ref, trans
           </div>
         )}
         {active && error !== null && (
-          <p className="nw-error" role="alert">
-            {error}
-          </p>
+          <NotesReveal>
+            <p className="nw-error" role="alert">
+              {error}
+            </p>
+          </NotesReveal>
         )}
       </section>
       {exportDialogId !== null && (

@@ -1,3 +1,4 @@
+import NotesReveal from "./NotesReveal";
 import { ClipboardFeedback } from "../shared/ClipboardFeedback";
 /** Words panel of the export flow.
  *
@@ -286,9 +287,13 @@ export default function WordsPanel({ onReady, onCancel, backup = false }: WordsP
 
         {phase === "retype" && (
           <>
-            {copySerial !== null && (
-              <ClipboardFeedback key={copySerial} serial={copySerial} />
-            )}
+            <div className="nw-clipboard-reveal">
+              <div>
+                {copySerial !== null && (
+                  <ClipboardFeedback key={copySerial} serial={copySerial} />
+                )}
+              </div>
+            </div>
             <p>Type the words again to confirm that you saved them.</p>
             <div className="nw-field">
               <label htmlFor="nw-export-retype">Your words</label>
@@ -324,9 +329,11 @@ export default function WordsPanel({ onReady, onCancel, backup = false }: WordsP
         {phase === "matched" && <p>The words match.</p>}
 
         {error !== null && (
-          <p className="nw-error" role="alert">
-            {error}
-          </p>
+          <NotesReveal>
+            <p className="nw-error" role="alert">
+              {error}
+            </p>
+          </NotesReveal>
         )}
       </div>
       {phase !== "matched" && (

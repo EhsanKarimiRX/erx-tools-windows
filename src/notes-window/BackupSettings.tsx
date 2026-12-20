@@ -1,3 +1,4 @@
+import NotesReveal from "./NotesReveal";
 import { useEffect, useState } from "react";
 import { FolderOpen, KeyRound, RefreshCw } from "lucide-react";
 import { backupAction, exportClearWords, type BackupView } from "./api";
@@ -96,8 +97,8 @@ export default function BackupSettings({ busy, setBusy }: Props) {
                 onClick={() => void save({ type: "update", enabled: view.enabled, keep })}>Apply</button>
             </div>
           </div>
-          {invalid && <p className="nw-error" role="alert">Enter a whole number between 1 and 4,294,967,295.</p>}
-          {view.configured && dirty && !invalid && <p role="status">Apply your backup history change before editing other backup settings.</p>}
+          {invalid && <NotesReveal><p className="nw-error" role="alert">Enter a whole number between 1 and 4,294,967,295.</p></NotesReveal>}
+          {view.configured && dirty && !invalid && <NotesReveal><p role="status">Apply your backup history change before editing other backup settings.</p></NotesReveal>}
           {view.configured && (
             <div className="nw-pref-row">
               <div>
@@ -123,7 +124,16 @@ export default function BackupSettings({ busy, setBusy }: Props) {
           </div>
           {view.configured && !view.enabled && (
             <div className="nw-pref-row">
-              <p>{forget ? "Removing the saved passphrase leaves existing files on disk. You will need your own copy of the words to restore them." : "Your backup passphrase stays saved while backups are paused."}</p>
+              {forget ? (
+                <NotesReveal>
+                  <p role="alert">
+                    Removing the saved passphrase leaves existing files on disk. You will need
+                    your own copy of the words to restore them.
+                  </p>
+                </NotesReveal>
+              ) : (
+                <p>Your backup passphrase stays saved while backups are paused.</p>
+              )}
               <div className="nw-settings-actions">
                 {forget && <button className="nw-button-secondary" onClick={() => setForget(false)}>Cancel</button>}
                 <button className="nw-button-secondary" disabled={busy || !!dirty}
@@ -135,8 +145,8 @@ export default function BackupSettings({ busy, setBusy }: Props) {
           )}
         </>
       )}
-      {error && <p className="nw-error" role="alert">{error}</p>}
-      {message && <p className="nw-status" role="status">{message}</p>}
+      {error && <NotesReveal><p className="nw-error" role="alert">{error}</p></NotesReveal>}
+      {message && <NotesReveal><p className="nw-status" role="status">{message}</p></NotesReveal>}
       {wordsOpen && (
         <NotesDialog titleId="nw-word-title" onKeyDown={() => {}}>
           <WordsPanel backup onCancel={() => setWordsOpen(false)}

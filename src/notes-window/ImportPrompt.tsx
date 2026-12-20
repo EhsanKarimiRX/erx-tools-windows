@@ -1,3 +1,4 @@
+import NotesReveal from "./NotesReveal";
 /** Import protection prompt: asks for the words that protect an encrypted
  * .erxnote file while Rust keeps the file waiting.
  *
@@ -162,9 +163,11 @@ export default function ImportPrompt({
         <DialogProgress>Checking the words for this file…</DialogProgress>
       )}
       {error !== null && (
-        <p className="nw-error" role="alert">
-          {error}
-        </p>
+        <NotesReveal>
+          <p className="nw-error" role="alert">
+            {error}
+          </p>
+        </NotesReveal>
       )}
       <div className="nw-actions">
         <button

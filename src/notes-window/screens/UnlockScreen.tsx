@@ -1,3 +1,4 @@
+import NotesReveal from "../NotesReveal";
 import { useProtection } from "../protection";
 import { useState } from "react";
 import { Lock } from "lucide-react";
@@ -45,10 +46,12 @@ export default function UnlockScreen({
       <div className="nw-screen">
         <div className="nw-unlock-card">
           <h2>Notebook locked</h2>
-          <p role="alert">
-            Windows could not detect the TPM used to protect this notebook.
-            Reopen Secure Notes on the original device when its TPM is available.
-          </p>
+          <NotesReveal>
+            <p role="alert">
+              Windows could not detect the TPM used to protect this notebook.
+              Reopen Secure Notes on the original device when its TPM is available.
+            </p>
+          </NotesReveal>
           <p>If you have an encrypted export, you can restore it in another notebook with its export passphrase.</p>
           <button className="nw-button-primary" onClick={onRetry}>
             Check again
@@ -69,7 +72,7 @@ export default function UnlockScreen({
         />
         <h2>Unlock Secure Notes</h2>
 
-        {notice !== null && <p className="nw-notice">{notice}</p>}
+        {notice !== null && <NotesReveal><p className="nw-notice">{notice}</p></NotesReveal>}
 
         {hello ? <p>Verify with Windows Hello on this device to open your notes.</p> : <div className="nw-field">
           <label htmlFor="nw-unlock-words">Your words</label>
@@ -116,9 +119,11 @@ export default function UnlockScreen({
         </div>
 
         {error !== null && (
-          <p className="nw-error" role="alert">
-            {error}
-          </p>
+          <NotesReveal>
+            <p className="nw-error" role="alert">
+              {error}
+            </p>
+          </NotesReveal>
         )}
       </div>
     </div>

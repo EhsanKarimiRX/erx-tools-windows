@@ -1,3 +1,4 @@
+import NotesReveal from "./NotesReveal";
 import { useProtectedClipboard } from "../shared/protectedClipboard";
 import { Protection } from "./protection";
 import { useEffect, useRef, useState } from "react";
@@ -299,28 +300,30 @@ export default function NotesWindowApp() {
       </header>
 
       {lockError !== null && (
-        <div className="nw-lock-error" role="alert">
-          <p>{lockError}</p>
-          <p>Your latest changes could not be saved. {closeAfterLock ? "Close" : "Lock"} anyway and lose them?</p>
-          <div className="nw-actions">
-            <button
-              type="button"
-              className="nw-button-danger"
-              onClick={() => void handleLock(true, closeAfterLock)}
-              disabled={locking}
-            >
-              {closeAfterLock ? "Close anyway" : "Lock anyway"}
-            </button>
-            <button
-              type="button"
-              className="nw-button-secondary"
-              onClick={() => setLockError(null)}
-              disabled={locking}
-            >
-              Cancel
-            </button>
+        <NotesReveal>
+          <div className="nw-lock-error" role="alert">
+            <p>{lockError}</p>
+            <p>Your latest changes could not be saved. {closeAfterLock ? "Close" : "Lock"} anyway and lose them?</p>
+            <div className="nw-actions">
+              <button
+                type="button"
+                className="nw-button-danger"
+                onClick={() => void handleLock(true, closeAfterLock)}
+                disabled={locking}
+              >
+                {closeAfterLock ? "Close anyway" : "Lock anyway"}
+              </button>
+              <button
+                type="button"
+                className="nw-button-secondary"
+                onClick={() => setLockError(null)}
+                disabled={locking}
+              >
+                Cancel
+              </button>
+            </div>
           </div>
-        </div>
+        </NotesReveal>
       )}
 
       <div className="nw-body">
@@ -334,7 +337,7 @@ export default function NotesWindowApp() {
 
         {screen.kind === "failed" && (
           <div className="nw-message nw-centered">
-            <p role="alert">{screen.message}</p>
+            <NotesReveal><p role="alert">{screen.message}</p></NotesReveal>
             <button
               type="button"
               className="nw-button-primary"
@@ -370,25 +373,29 @@ export default function NotesWindowApp() {
         {(onNotes || screen.kind === "settings") && (
           <>
             {backupError && (
-              <div className="nw-banner" role="alert">
-                <p>Automatic backup — {backupError}</p>
-                <button className="nw-button-secondary" onClick={() => setBackupError(null)}>Dismiss</button>
-              </div>
+              <NotesReveal>
+                <div className="nw-banner" role="alert">
+                  <p>Automatic backup — {backupError}</p>
+                  <button className="nw-button-secondary" onClick={() => setBackupError(null)}>Dismiss</button>
+                </div>
+              </NotesReveal>
             )}
             {onNotes && usedBackup && (
-              <div className="nw-banner" role="status">
-                <p>
-                  The main notes file was damaged, so the previous saved version
-                  was opened. Your latest changes may be missing.
-                </p>
-                <button
-                  type="button"
-                  className="nw-button-secondary"
-                  onClick={() => setUsedBackup(false)}
-                >
-                  Dismiss
-                </button>
-              </div>
+              <NotesReveal>
+                <div className="nw-banner" role="status">
+                  <p>
+                    The main notes file was damaged, so the previous saved version
+                    was opened. Your latest changes may be missing.
+                  </p>
+                  <button
+                    type="button"
+                    className="nw-button-secondary"
+                    onClick={() => setUsedBackup(false)}
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              </NotesReveal>
             )}
             <NotesScreen
               ref={editor}

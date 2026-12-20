@@ -1,3 +1,4 @@
+import NotesReveal from "../NotesReveal";
 import { ClipboardFeedback } from "../../shared/ClipboardFeedback";
 import { useProtection } from "../protection";
 import { useEffect, useRef, useState } from "react";
@@ -274,9 +275,13 @@ export default function CreateScreen({ onCreated }: CreateScreenProps) {
 
         {phase === "retype" && (
           <>
-            {copySerial !== null && (
-              <ClipboardFeedback key={copySerial} serial={copySerial} />
-            )}
+            <div className="nw-clipboard-reveal">
+              <div>
+                {copySerial !== null && (
+                  <ClipboardFeedback key={copySerial} serial={copySerial} />
+                )}
+              </div>
+            </div>
             <p>Type the words again to confirm that you saved them.</p>
             <textarea
               className="nw-textarea"
@@ -321,9 +326,11 @@ export default function CreateScreen({ onCreated }: CreateScreenProps) {
         )}
 
         {error !== null && (
-          <p className="nw-error" role="alert">
-            {error}
-          </p>
+          <NotesReveal>
+            <p className="nw-error" role="alert">
+              {error}
+            </p>
+          </NotesReveal>
         )}
       </div>
       {(phase === "words" || phase === "retype" || phase === "ready") && (

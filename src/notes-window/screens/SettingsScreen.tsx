@@ -1,3 +1,4 @@
+import NotesReveal from "../NotesReveal";
 import { ClipboardFeedback } from "../../shared/ClipboardFeedback";
 import { useProtection } from "../protection";
 import { ArrowLeft, Check, DatabaseBackup, Monitor, Moon, Palette, ShieldCheck, Sun } from "lucide-react";
@@ -439,7 +440,7 @@ export default function SettingsScreen({ onBack, ref }: SettingsScreenProps) {
               {saving || themeBusy ? "Saving…" : saved ? <><Check size={15} /> Saved</> : ""}
             </span>
           </div>
-          {error && <p className="nw-error" role="alert">{error}</p>}
+          {error && <NotesReveal><p className="nw-error" role="alert">{error}</p></NotesReveal>}
           {loading && <p className="nw-muted">Loading settings…</p>}
 
           {!loading && (
@@ -504,14 +505,15 @@ export default function SettingsScreen({ onBack, ref }: SettingsScreenProps) {
                     </button>
                     {hasTpm && !hello && !enrolling && (
                       <button className="nw-button-secondary" disabled={saving || backupWorking}
+                        aria-controls="nw-hello-enrollment"
                         onClick={async () => { if (await handleSave()) setEnrolling(true); }}>
                         Switch to Windows Hello
                       </button>
                     )}
                   </div>
                 </div>
-                {enrolling && (
-                  <section className="nw-method">
+                <NotesReveal open={enrolling}>
+                  <section className="nw-method" id="nw-hello-enrollment">
                     <h4>Use Windows Hello on this device</h4>
                     <p>Your current passphrase will stop opening this notebook. If you lose access to Hello, recovery requires a separate encrypted export and its words.</p>
                     <label htmlFor="nw-enable-hello">Current notebook passphrase</label>
@@ -523,7 +525,7 @@ export default function SettingsScreen({ onBack, ref }: SettingsScreenProps) {
                         onClick={() => { setTypedOld(""); setEnrolling(false); }}>Cancel</button>
                     </div>
                   </section>
-                )}
+                </NotesReveal>
               </section>
 
               <h3 className="nw-pref-title"><DatabaseBackup size={17} />Backups</h3>
@@ -558,19 +560,25 @@ export default function SettingsScreen({ onBack, ref }: SettingsScreenProps) {
                   </div>
                 </div>
                   {backupMessage !== null && (
-                    <p className="nw-status" role="status">
-                      {backupMessage}
-                    </p>
+                    <NotesReveal>
+                      <p className="nw-status" role="status">
+                        {backupMessage}
+                      </p>
+                    </NotesReveal>
                   )}
                   {backupNotice !== null && (
-                    <p className="nw-warning" role="status">
-                      {backupNotice}
-                    </p>
+                    <NotesReveal>
+                      <p className="nw-warning" role="status">
+                        {backupNotice}
+                      </p>
+                    </NotesReveal>
                   )}
                   {backupError !== null && (
-                    <p className="nw-error" role="alert">
-                      {backupError}
-                    </p>
+                    <NotesReveal>
+                      <p className="nw-error" role="alert">
+                        {backupError}
+                      </p>
+                    </NotesReveal>
                   )}
               </section>
             </>
@@ -632,9 +640,13 @@ export default function SettingsScreen({ onBack, ref }: SettingsScreenProps) {
 
           {phase === "verify" && (
             <>
-              {copySerial !== null && (
-                <ClipboardFeedback key={copySerial} serial={copySerial} />
-              )}
+              <div className="nw-clipboard-reveal">
+                <div>
+                  {copySerial !== null && (
+                    <ClipboardFeedback key={copySerial} serial={copySerial} />
+                  )}
+                </div>
+              </div>
               <p>
                 {hello ? "Type the new words again, then verify with Windows Hello." : "Type the new and previous words to confirm the change."}
               </p>
@@ -693,9 +705,11 @@ export default function SettingsScreen({ onBack, ref }: SettingsScreenProps) {
 
           {phase === "done" && (
             <>
-              <p className="nw-muted" role="status">
-                Passphrase changed.
-              </p>
+              <NotesReveal>
+                <p className="nw-muted" role="status">
+                  Passphrase changed.
+                </p>
+              </NotesReveal>
               {!oldBackupGone && (
                 <p>The previous backup file was kept.</p>
               )}
@@ -713,9 +727,11 @@ export default function SettingsScreen({ onBack, ref }: SettingsScreenProps) {
           )}
 
           {changeError !== null && (
-            <p className="nw-error" role="alert">
-              {changeError}
-            </p>
+            <NotesReveal>
+              <p className="nw-error" role="alert">
+                {changeError}
+              </p>
+            </NotesReveal>
           )}
         </div>
       )}

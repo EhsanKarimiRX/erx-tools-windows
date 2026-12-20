@@ -1,3 +1,4 @@
+import NotesReveal from "./NotesReveal";
 import { useProtection } from "./protection";
 import { backupAction } from "./api";
 /** Export protection dialog: asks how to protect an .erxnote file, collects
@@ -266,9 +267,11 @@ export default function ExportDialog({
       )}
 
       {error !== null && (
-        <p className="nw-error" role="alert">
-          {error}
-        </p>
+        <NotesReveal>
+          <p className="nw-error" role="alert">
+            {error}
+          </p>
+        </NotesReveal>
       )}
     </NotesDialog>
   );

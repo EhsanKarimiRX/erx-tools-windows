@@ -84,6 +84,50 @@
   border-radius: 8px;
 }
 
+/* Inline feedback and panels grow with their content, including wrapped text. */
+.nw-reveal {
+  display: grid;
+  grid-template-rows: 1fr;
+  min-width: 0;
+}
+
+.nw-reveal > div {
+  min-height: 0;
+  min-width: 0;
+}
+
+.nw-reveal:not([data-open]) {
+  animation: nw-reveal-in 300ms ease-out;
+}
+
+.nw-reveal[data-open] {
+  transition: grid-template-rows 280ms ease, opacity 180ms ease;
+}
+
+.nw-reveal[data-open] > div {
+  overflow: hidden;
+}
+
+.nw-reveal[data-open="false"] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+
+@keyframes nw-reveal-in {
+  from {
+    grid-template-rows: 0fr;
+    opacity: 0;
+    overflow: hidden;
+  }
+  to {
+    overflow: hidden;
+  }
+}
+
+.nw-root > .nw-reveal {
+  flex: 0 0 auto;
+}
+
 /* ---------- Buttons ---------- */
 
 .nw-button-primary,
@@ -357,6 +401,12 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 6px;
+}
+
+.nw-generated-words {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
 }
 
 .nw-method {
@@ -840,12 +890,25 @@
   background: var(--surface);
   color: var(--text);
   box-shadow: 0 6px 22px rgb(0 0 0 / 20%);
+  opacity: 0;
+  translate: 0 4px;
+  transition: opacity 160ms ease, translate 160ms ease,
+    display 160ms allow-discrete, overlay 160ms allow-discrete;
 }
 
 .nw-picker:popover-open {
   display: grid;
   grid-template-columns: repeat(3, 50px);
   gap: 3px;
+  opacity: 1;
+  translate: 0 0;
+}
+
+@starting-style {
+  .nw-picker:popover-open {
+    opacity: 0;
+    translate: 0 4px;
+  }
 }
 
 .nw-picker:has(.nw-swatch) {
@@ -1081,7 +1144,7 @@
 }
 
 @media (max-height: 430px) {
-  .nw-editor-pane > .nw-error { margin: 0; font-size: 12px; line-height: 16px; }
+  .nw-editor-pane > .nw-reveal .nw-error { margin: 0; font-size: 12px; line-height: 16px; }
   .nw-header { padding-block: 5px; }
   .nw-header-actions .nw-button-secondary { padding-block: 5px; }
   .nw-editor-title { padding: 2px 0; font-size: 16px; }
@@ -1188,7 +1251,8 @@
   font-size: 13px;
   overflow-wrap: anywhere;
 }
-.nw-pref-group > p { padding-bottom: 14px; overflow-wrap: anywhere; }
+.nw-pref-group > p,
+.nw-pref-group > .nw-reveal > div > p { padding-bottom: 14px; overflow-wrap: anywhere; }
 .nw-pref-row .nw-select { width: auto; max-width: 100%; }
 .nw-retain-controls .nw-input { width: 84px; }
 .nw-retain-controls :is(select, input):disabled {
@@ -1285,6 +1349,49 @@
   border: 1px solid var(--border-strong);
   border-radius: 8px;
   box-shadow: 0 8px 24px var(--border);
+  opacity: 1;
+  transform: translateY(0);
+  visibility: visible;
+  transition: opacity 160ms ease, transform 160ms ease, visibility 160ms;
+}
+
+.nw-export-menu[data-open="false"] {
+  opacity: 0;
+  transform: translateY(4px);
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.nw-pin-menu,
+.nw-dialog[open],
+.nw-root .clipboard-feedback--toolbar,
+.nw-root .clipboard-feedback--floating {
+  animation: nw-overlay-in 160ms ease-out;
+}
+
+@keyframes nw-overlay-in {
+  from { opacity: 0; translate: 0 4px; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+.nw-clipboard-reveal {
+  display: grid;
+  grid-template-rows: 1fr;
+  width: 100%;
+}
+
+.nw-clipboard-reveal > div {
+  min-height: 0;
+  min-width: 0;
+}
+
+.nw-clipboard-reveal:has(.clipboard-feedback) {
+  animation: nw-reveal-in 300ms ease-out;
+}
+
+.nw-clipboard-reveal:not(:has(.clipboard-feedback)) {
+  position: absolute;
+  width: 0;
 }
 
 .nw-export-option {
@@ -1400,6 +1507,11 @@
 }
 
 /* Indeterminate progress while an export or import is running. */
+.nw-dialog-progress {
+  display: grid;
+  gap: 14px;
+}
+
 .nw-progress {
   height: 14px;
   border-radius: 7px;
@@ -1427,7 +1539,20 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .nw-reveal:not([data-open]),
+  .nw-clipboard-reveal:has(.clipboard-feedback),
+  .nw-pin-menu,
+  .nw-dialog[open],
+  .nw-popup,
+  .nw-root .clipboard-feedback--toolbar,
+  .nw-root .clipboard-feedback--floating,
   .nw-progress > span {
     animation: none;
+  }
+
+  .nw-export-menu,
+  .nw-picker,
+  .nw-reveal[data-open] {
+    transition: none;
   }
 }
