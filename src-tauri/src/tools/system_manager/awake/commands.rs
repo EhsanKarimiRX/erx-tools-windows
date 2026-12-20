@@ -231,6 +231,7 @@ impl From<AwakeOptionsDto> for AwakeOptions {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StatusResponse {
+    pub power: Option<engine::PowerSnapshot>,
     pub status: AwakeStatus,
     pub pending_auto_off: Option<PendingAutoOff>,
 }
@@ -274,6 +275,7 @@ pub fn awake_get_status(runtime: State<AwakeRuntime>) -> Result<StatusResponse, 
     inner.resumed_from_previous_session = resumed_flag && status.state == "on";
     let pending_auto_off = inner.pending_auto_off.take();
     Ok(StatusResponse {
+        power: engine::power_snapshot(backend.as_ref(), &dir).ok(),
         status: AwakeStatus {
             resumed_from_previous_session: resumed_flag,
             ..status

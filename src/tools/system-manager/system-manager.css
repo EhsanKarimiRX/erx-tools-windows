@@ -106,6 +106,7 @@
 
 .sm-awake-toggle-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
 }
@@ -153,8 +154,66 @@
   font-weight: 600;
 }
 
+.sm-power {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 13px;
+}
+
+.sm-power-plan {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+.sm-power-plan span:last-child {
+  color: var(--text-muted);
+  flex-shrink: 0;
+  font-weight: 400;
+}
+
+.sm-power table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.sm-power :is(th, td) {
+  padding: 8px 6px;
+  border-top: 1px solid var(--border);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.sm-power th:first-child {
+  padding-inline-start: 12px;
+  text-align: start;
+}
+
+.sm-power thead {
+  background: var(--surface-hover);
+}
+
+.sm-power [data-active="true"] {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  font-weight: 600;
+}
+
+.sm-power small {
+  display: block;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 400;
+  margin-top: 2px;
+}
+
 .sm-awake-status {
-  margin: 0;
+  margin-inline-start: auto;
   font-size: 14px;
   color: var(--text);
 }

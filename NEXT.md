@@ -10,12 +10,9 @@ Test and commit each phase separately. Record completed work in the release note
 
 See the [Phase 2 security review and regression matrix](docs/releases/v0.5.7.md#phase-2-security-review). Check cloud sync with a harmless positive control on two configured devices. Keep this separate from local clipboard history. Repeat affected checks when clipboard behavior changes.
 
-### Phase 5: Review Awake in System Manager
-
-- Assess whether to improve or remove Awake. Compare the displayed state with actual Windows sleep and display behavior on battery and AC power.
-- Check activation, timer expiry, manual stop, sleep/resume and app exit. Verify that power requests are released and normal power behavior resumes. Record reproducible issues and recommend a decision before changing the feature.
-
 ## Remaining device checks
+
+- Awake — verify physical idle, AC/battery transitions and suspend/resume on hardware. Compare with an already-open Windows Settings page and check both app exit choices.
 
 - Verify Secure Notes on hardware without TPM or Hello and restore a portable encrypted backup on a second Windows device. Check the default 20-copy limit and unavailable backup destinations on Windows.
 - Plan later v0.5 releases and v0.6.0 after v0.5.7.

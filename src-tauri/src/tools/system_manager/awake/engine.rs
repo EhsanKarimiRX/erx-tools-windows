@@ -230,9 +230,37 @@ fn restore_stored(
     Ok(report)
 }
 
-/// Applies drawer changes while Awake is on (R5). Writes the power values
-/// first, then the state file, then verifies — a failed verification rolls
-/// the power values back and leaves the state file untouched.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PowerSnapshot {
+    pub plan_name: Option<String>,
+    pub plugged_in: Option<bool>,
+    pub current: PowerValues,
+    pub originals: Option<PowerValues>,
+}
+
+pub fn power_snapshot(backend: &dyn PowerBackend, dir: &Path) -> Result<PowerSnapshot, String> {
+    let scheme = backend.active_scheme()?;
+    let originals = state_file::load(&state_file::state_path(dir))?
+        .filter(|state| state.scheme_guid == scheme)
+        .map(|state| state.originals);
+    let mut current = PowerValues::default();
+    for key in PowerKey::ALL {
+        current.set(key, backend.read(&scheme, key).ok());
+    }
+    let plan_name = backend.plan_name(&scheme);
+    if backend.active_scheme()? != scheme {
+        return Err("The Windows power plan changed. Refreshing…".into());
+    }
+    Ok(PowerSnapshot {
+        plan_name,
+        plugged_in: backend.plugged_in(),
+        current,
+        originals,
+    })
+}
+
+/// Apply both display timeouts together and verify before reporting success.
 pub fn set_options(
     backend: &dyn PowerBackend,
     state_dir: &Path,
@@ -247,63 +275,81 @@ pub fn set_options(
     let mut new_state = state.clone();
     new_state.ends_at_unix = options.ends_at_unix;
 
-    if options.keep_screen_on != state.keep_screen_on {
+    if options.keep_screen_on == state.keep_screen_on {
+        state_file::save(&path, &new_state)?;
+        return Ok(status_on(&new_state, false));
+    }
+    let check_scheme = || {
+        if backend.active_scheme()? != scheme {
+            return Err(String::from("The active Windows power plan changed."));
+        }
+        Ok(())
+    };
+    check_scheme()?;
+    let mut changes = Vec::new();
+    for key in PowerKey::DISPLAY {
+        let Some(original) = state.originals.get(key) else {
+            continue;
+        };
+        let current = backend.read(scheme, key)?;
         if options.keep_screen_on {
-            // The display goes back to Never: write 0 where the original was
-            // readable, record it as applied, save, then verify.
-            let mut new_applied = state.applied;
-            for key in PowerKey::DISPLAY {
-                if state.originals.get(key).is_some() {
-                    let previous = backend.read(scheme, key).ok();
-                    backend
-                        .write(scheme, key, 0)
-                        .map_err(|error| format!("Awake could not keep the screen on: {error}"))?;
-                    new_applied.set(key, Some(0));
-                    new_state.keep_screen_on = true;
-                    new_state.applied = new_applied;
-                    state_file::save(&path, &new_state)?;
-                    // Verify; on failure roll this key back to its previous value.
-                    match backend.read(scheme, key) {
-                        Ok(0) => {}
-                        Ok(actual) => {
-                            let _ = previous.map(|value| backend.write(scheme, key, value));
-                            return Err(format!(
-                                "Awake could not verify that the screen stays on (read {actual})."
-                            ));
-                        }
-                        Err(error) => {
-                            let _ = previous.map(|value| backend.write(scheme, key, value));
-                            return Err(format!(
-                                "Awake could not verify the screen setting: {error}"
-                            ));
-                        }
-                    }
-                }
-            }
-            new_state.keep_screen_on = true;
-            new_state.applied = new_applied;
+            // Preserve edits made while screen-off was managed by Windows.
+            new_state.originals.set(key, Some(current));
+            new_state.applied.set(key, Some(0));
+            changes.push((key, current, 0));
         } else {
-            // The screen may turn off normally: per R3, restore each display
-            // key only if it still holds the applied value, then record it
-            // as untouched.
-            for key in PowerKey::DISPLAY {
-                if let Some(applied_value) = state.applied.get(key) {
-                    let current = backend.read(scheme, key).ok();
-                    if current == Some(applied_value)
-                        && let Some(original) = state.originals.get(key)
-                    {
-                        backend.write(scheme, key, original).map_err(|error| {
-                            format!("Awake could not let the screen turn off: {error}")
-                        })?;
-                    }
-                }
-                new_state.applied.set(key, None);
+            if state.applied.get(key) == Some(current) {
+                changes.push((key, current, original));
             }
-            new_state.keep_screen_on = false;
+            new_state.applied.set(key, None);
         }
     }
-
-    state_file::save(&path, &new_state)?;
+    if options.keep_screen_on && changes.is_empty() {
+        return Err("Windows display timeouts are unavailable.".into());
+    }
+    new_state.keep_screen_on = options.keep_screen_on;
+    // Persist recovery values before taking control of a previously unmanaged display.
+    if options.keep_screen_on {
+        state_file::save(&path, &new_state)?;
+    }
+    let mut written = 0;
+    let result = (|| {
+        for &(key, _, value) in &changes {
+            backend.write(scheme, key, value)?;
+            written += 1;
+        }
+        check_scheme()?;
+        if written > 0 {
+            backend.activate(scheme)?;
+        }
+        for &(key, _, value) in &changes {
+            if backend.read(scheme, key)? != value {
+                return Err(String::from("Windows did not confirm the display timeout."));
+            }
+        }
+        if !options.keep_screen_on {
+            state_file::save(&path, &new_state)?;
+        }
+        Ok(())
+    })();
+    if let Err(error) = result {
+        let mut failed = false;
+        for &(key, previous, _) in &changes[..written] {
+            failed |= backend.write(scheme, key, previous).is_err();
+        }
+        if written > 0 && check_scheme().is_ok() {
+            failed |= backend.activate(scheme).is_err();
+        }
+        if !failed && options.keep_screen_on {
+            state_file::save(&path, &state)?;
+        }
+        if failed {
+            return Err(format!(
+                "{error} Could not confirm rollback. Check Windows power settings."
+            ));
+        }
+        return Err(error);
+    }
     Ok(status_on(&new_state, false))
 }
 

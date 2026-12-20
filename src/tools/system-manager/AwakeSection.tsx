@@ -7,7 +7,7 @@ import type { BannerVariant } from "./Banner";
 import InfoNote from "./InfoNote";
 import SectionCard from "./SectionCard";
 import WarnNote from "./WarnNote";
-import type { AwakeStatus, DisableResponse, PendingAutoOff, StatusResponse } from "./types";
+import type { AwakeStatus, DisableResponse, PendingAutoOff, PowerSnapshot, StatusResponse } from "./types";
 import { TIMER_CHOICES } from "./types";
 
 /** Turns anything thrown by invoke into a short display string. */
@@ -23,6 +23,7 @@ interface BannerEntry {
   id: number;
   variant: BannerVariant;
   message: string;
+  untilEnabled?: boolean;
 }
 
 /** Local drawer state. While Awake is OFF these are pending choices sent
@@ -34,17 +35,72 @@ interface DrawerOptions {
 }
 
 function formatRemaining(endsAtUnix: number, nowUnix: number): string {
-  const totalMinutes = Math.max(0, Math.round((endsAtUnix - nowUnix) / 60));
+  const totalMinutes = Math.max(0, Math.ceil((endsAtUnix - nowUnix) / 60));
   const hours = Math.floor(totalMinutes / 60);
   const minutes = totalMinutes % 60;
   if (hours === 0) return `Turns off in ${minutes} min`;
   return `Turns off in ${hours} h ${minutes} min`;
 }
 
-/** The Awake section: one big toggle first, everything else quiet. The
- * toggle only ever shows what the backend reported — it never lies. */
+function timeoutText(seconds: number | null | undefined) {
+  if (seconds == null) return "Unavailable";
+  if (seconds === 0) return "Never";
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  return [minutes && `${minutes} min`, rest && `${rest} sec`].filter(Boolean).join(" ");
+}
+
+function PowerTable({ power }: { power: PowerSnapshot | null }) {
+  const active = power?.pluggedIn == null ? null : power.pluggedIn ? "ac" : "dc";
+  const sources = ["ac", "dc"] as const;
+  const rows = [["display", "Screen off"], ["sleep", "Sleep"], ["hibernate", "Hibernate"]] as const;
+  return (
+    <div className="sm-power">
+      <div className="sm-power-plan">
+        <span>{power?.planName ?? "Windows power plan"}</span>
+        <span>{!power ? "Readings unavailable" : active === null ? "Power source unknown" :
+          active === "ac" ? "Plugged in" : "On battery"}</span>
+      </div>
+      <table aria-label="Current Windows power timeouts">
+        <thead>
+          <tr>
+            <th scope="col">Timeout</th>
+            {sources.map(source => (
+              <th scope="col" key={source} data-active={source === active}>
+                {source === "ac" ? "Plugged in" : "Battery"}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([setting, label]) => (
+            <tr key={setting}>
+              <th scope="row">{label}</th>
+              {sources.map(source => {
+                const key = `${setting}_${source}` as const;
+                const current = power?.current[key];
+                const original = power?.originals?.[key];
+                return (
+                  <td key={source} data-active={source === active}>
+                    {timeoutText(current)}
+                    {original != null && original !== current && (
+                      <small>Was {timeoutText(original)}</small>
+                    )}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export default function AwakeSection() {
   const [status, setStatus] = useState<AwakeStatus | null>(null);
+  const [power, setPower] = useState<PowerSnapshot | null>(null);
+  const requestId = useRef(0);
   const [banners, setBanners] = useState<BannerEntry[]>([]);
   const [options, setOptions] = useState<DrawerOptions>({ keepScreenOn: true, timerHours: 0 });
   const [optionsOpen, setOptionsOpen] = useState(false);
@@ -55,21 +111,27 @@ export default function AwakeSection() {
   const nextBannerId = useRef(1);
   const resumedShownRef = useRef(false);
 
-  const addBanner = useCallback((variant: BannerVariant, message: string) => {
+  const addBanner = useCallback((variant: BannerVariant, message: string, untilEnabled = false) => {
     setBanners((current) => {
       // Same message twice (event + status poll) shows once.
       if (current.some((entry) => entry.message === message)) return current;
-      return [...current, { id: nextBannerId.current++, variant, message }];
+      return [...current, { id: nextBannerId.current++, variant, message, untilEnabled }];
     });
   }, []);
 
   const refresh = useCallback(async () => {
+    const id = ++requestId.current;
     try {
       const response = await invoke<StatusResponse>("awake_get_status");
-      setStatus(response.status);
-      if (response.pendingAutoOff) {
-        addBanner("warning", response.pendingAutoOff.message);
+      if (response.pendingAutoOff) addBanner("warning", response.pendingAutoOff.message);
+      if (id !== requestId.current) return;
+      if (response.status.state === "on") {
+        setBanners(current => current.some(entry => entry.untilEnabled)
+          ? current.filter(entry => !entry.untilEnabled) : current);
       }
+      setPower(response.power);
+      setNowUnix(Math.floor(Date.now() / 1000));
+      setStatus(response.status);
       if (response.status.state === "on" && response.status.resumedFromPreviousSession) {
         if (!resumedShownRef.current) {
           resumedShownRef.current = true;
@@ -79,6 +141,8 @@ export default function AwakeSection() {
         resumedShownRef.current = false;
       }
     } catch (error) {
+      if (id !== requestId.current) return;
+      setPower(null);
       addBanner("error", errorText(error));
     }
   }, [addBanner]);
@@ -88,7 +152,13 @@ export default function AwakeSection() {
     void refresh();
     const onFocus = () => void refresh();
     window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
+    const poll = window.setInterval(() => {
+      if (!document.hidden) void refresh();
+    }, 5000);
+    return () => {
+      window.clearInterval(poll);
+      window.removeEventListener("focus", onFocus);
+    };
   }, [refresh]);
 
   // Backend events (R4/R7): status changes, auto-off, close request.
@@ -101,7 +171,7 @@ export default function AwakeSection() {
         else unlistens.push(unlisten);
       });
     };
-    track(listen<AwakeStatus>("awake://changed", (event) => setStatus(event.payload)));
+    track(listen<AwakeStatus>("awake://changed", () => void refresh()));
     track(
       listen<PendingAutoOff>("awake://auto-off", (event) => {
         addBanner("warning", event.payload.message);
@@ -112,15 +182,10 @@ export default function AwakeSection() {
       cancelled = true;
       unlistens.forEach((unlisten) => unlisten());
     };
-  }, [addBanner]);
+  }, [addBanner, refresh]);
 
   // Ticking clock for the countdown (minute precision is enough).
   const timerEndsAt = status?.state === "on" ? status.endsAtUnix : null;
-  useEffect(() => {
-    if (timerEndsAt === null) return;
-    const interval = window.setInterval(() => setNowUnix(Math.floor(Date.now() / 1000)), 15_000);
-    return () => window.clearInterval(interval);
-  }, [timerEndsAt]);
 
   // While Awake is ON the drawer mirrors the backend (a resumed session may
   // have different options than the local defaults). While OFF the local
@@ -130,7 +195,7 @@ export default function AwakeSection() {
     let timerHours = 0;
     if (status.endsAtUnix !== null) {
       const remainingHours = (status.endsAtUnix - Math.floor(Date.now() / 1000)) / 3600;
-      timerHours = Math.max(1, Math.round(remainingHours));
+      timerHours = TIMER_CHOICES.find(choice => choice.hours >= Math.max(1, remainingHours))?.hours ?? 4;
     }
     setOptions((current) =>
       current.keepScreenOn === status.keepScreenOn && current.timerHours === timerHours
@@ -145,7 +210,7 @@ export default function AwakeSection() {
     try {
       if (status.state === "on") {
         const response = await invoke<DisableResponse>("awake_disable");
-        setStatus(response.status);
+
         const report = response.report;
         if (report.failed.length > 0) {
           addBanner("error", report.failed.join(" "));
@@ -162,6 +227,7 @@ export default function AwakeSection() {
           addBanner(
             "info",
             `Awake is off. ${report.restored} setting${report.restored === 1 ? "" : "s"} restored.${kept}`,
+            true,
           );
         }
       } else {
@@ -169,25 +235,27 @@ export default function AwakeSection() {
           options.timerHours > 0
             ? Math.floor(Date.now() / 1000) + options.timerHours * 3600
             : null;
-        const newStatus = await invoke<AwakeStatus>("awake_enable", {
+        await invoke<AwakeStatus>("awake_enable", {
           options: { keepScreenOn: options.keepScreenOn, endsAtUnix },
         });
-        setStatus(newStatus);
       }
     } catch (error) {
       addBanner("error", errorText(error));
     } finally {
+      await refresh();
       setBusy(false);
     }
-  }, [status, busy, options, addBanner]);
+  }, [status, busy, options, addBanner, refresh]);
 
   /** Drawer changes apply instantly while ON (R5), are pending while OFF.
    * A timer change restarts the countdown; changing only the screen
    * checkbox preserves the timer that is already running. */
   const applyOptions = useCallback(
     async (next: DrawerOptions) => {
+      if (busy) return;
       setOptions(next);
       if (status?.state !== "on") return;
+      setBusy(true);
       try {
         let endsAtUnix: number | null;
         if (next.timerHours !== options.timerHours) {
@@ -196,15 +264,17 @@ export default function AwakeSection() {
         } else {
           endsAtUnix = status.endsAtUnix;
         }
-        const newStatus = await invoke<AwakeStatus>("awake_set_options", {
+        await invoke<AwakeStatus>("awake_set_options", {
           options: { keepScreenOn: next.keepScreenOn, endsAtUnix },
         });
-        setStatus(newStatus);
       } catch (error) {
         addBanner("error", errorText(error));
+      } finally {
+        await refresh();
+        setBusy(false);
       }
     },
-    [status, options, addBanner],
+    [status, options, busy, addBanner, refresh],
   );
 
   const chooseOnExit = useCallback(async (choice: "restore_and_close" | "keep_and_close" | "cancel") => {
@@ -244,6 +314,7 @@ export default function AwakeSection() {
         <button
           type="button"
           role="switch"
+          aria-label="Keep PC awake"
           aria-checked={isOn}
           className={`sm-switch ${isOn ? "sm-switch-on" : ""}`}
           onClick={() => void toggle()}
@@ -252,20 +323,13 @@ export default function AwakeSection() {
           <span className="sm-switch-knob" />
         </button>
         <span className="sm-awake-toggle-label">Keep PC awake</span>
+        <span className="sm-awake-status" role="status">
+          {busy ? "Updating…" : !status ? "Checking…" : !power ? "Unverified" : isOn ? "On" : "Off"}
+          {isOn && timerEndsAt !== null && ` · ${formatRemaining(timerEndsAt, nowUnix)}`}
+        </span>
       </div>
 
-      <p className="sm-awake-status">
-        {status === null
-          ? "Checking Awake…"
-          : isOn
-            ? status.keepScreenOn
-              ? "Awake is ON — sleep and screen-off are set to Never (plugged in and on battery)."
-              : "Awake is ON — sleep is set to Never (plugged in and on battery). The screen can still turn off."
-            : "Awake is off."}
-      </p>
-      {isOn && timerEndsAt !== null && (
-        <p className="sm-awake-status">{formatRemaining(timerEndsAt, nowUnix)}</p>
-      )}
+      <PowerTable power={power} />
 
       {isOn && (
         <WarnNote>
@@ -289,6 +353,7 @@ export default function AwakeSection() {
             <label className="sm-awake-check">
               <input
                 type="checkbox"
+                disabled={busy}
                 checked={!options.keepScreenOn}
                 onChange={(event) =>
                   void applyOptions({ ...options, keepScreenOn: !event.target.checked })
@@ -303,6 +368,7 @@ export default function AwakeSection() {
             <label className="sm-awake-select">
               <span>Turn Awake off automatically</span>
               <select
+                disabled={busy}
                 value={options.timerHours}
                 onChange={(event) =>
                   void applyOptions({ ...options, timerHours: Number(event.target.value) })
@@ -321,8 +387,8 @@ export default function AwakeSection() {
       </div>
 
       <InfoNote>
-        How it works: Awake temporarily sets the Windows sleep and screen timeouts to Never and
-        puts your original values back when you turn it off.
+        Windows timeouts refresh every 5 seconds. Turning Awake off restores the previous
+        values and keeps any manual changes.
       </InfoNote>
       <InfoNote>
         Awake only blocks automatic sleep and screen-off. Clicking Sleep or shutting down still

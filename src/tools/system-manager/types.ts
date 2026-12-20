@@ -27,7 +27,17 @@ export interface PendingAutoOff {
   message: string;
 }
 
+type PowerValues = Record<`${"display" | "sleep" | "hibernate"}_${"ac" | "dc"}`, number | null>;
+
+export interface PowerSnapshot {
+  planName: string | null;
+  pluggedIn: boolean | null;
+  current: PowerValues;
+  originals: PowerValues | null;
+}
+
 export interface StatusResponse {
+  power: PowerSnapshot | null;
   status: AwakeStatus;
   pendingAutoOff: PendingAutoOff | null;
 }

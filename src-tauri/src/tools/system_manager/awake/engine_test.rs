@@ -661,3 +661,51 @@ fn state_path_helpers_agree() {
     let dir = Path::new("C:\\nonexistent-test-dir");
     assert!(state_file::state_path(dir).ends_with("awake_state.json"));
 }
+
+#[test]
+fn screen_changes_preserve_new_windows_values_and_snapshot() {
+    let dir = temp_dir("screen-snapshot");
+    let fake = FakePower::new(DEFAULT_SCHEME).with_originals();
+    assert!(
+        engine::power_snapshot(&fake, &dir)
+            .unwrap()
+            .originals
+            .is_none()
+    );
+    enable(&fake, &dir, options(false, None), 1000).unwrap();
+    fake.set_manual(DEFAULT_SCHEME, PowerKey::DisplayDc, 641);
+    set_options(&fake, &dir, options(true, None)).unwrap();
+    let power = engine::power_snapshot(&fake, &dir).unwrap();
+    assert_eq!(power.current.display_dc, Some(0));
+    assert_eq!(power.originals.unwrap().display_dc, Some(641));
+    engine::disable(&fake, &dir).unwrap();
+    assert_eq!(fake.get(DEFAULT_SCHEME, PowerKey::DisplayDc), Some(641));
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn screen_partial_write_and_activation_errors_are_reported() {
+    let dir = temp_dir("screen-rollback");
+    let fake = FakePower::new(DEFAULT_SCHEME).with_originals();
+    enable(&fake, &dir, options(false, None), 1000).unwrap();
+    fake.fail_write.set(Some(PowerKey::DisplayDc));
+    assert!(set_options(&fake, &dir, options(true, None)).is_err());
+    assert_eq!(
+        fake.get(DEFAULT_SCHEME, PowerKey::DisplayAc),
+        Some(original_of(PowerKey::DisplayAc))
+    );
+    assert!(
+        !state_file::load(&state_file::state_path(&dir))
+            .unwrap()
+            .unwrap()
+            .keep_screen_on
+    );
+    fake.fail_write.set(None);
+    fake.fail_activate.set(true);
+    assert!(set_options(&fake, &dir, options(true, None)).is_err());
+    assert_eq!(
+        fake.get(DEFAULT_SCHEME, PowerKey::DisplayDc),
+        Some(original_of(PowerKey::DisplayDc))
+    );
+    fs::remove_dir_all(dir).ok();
+}

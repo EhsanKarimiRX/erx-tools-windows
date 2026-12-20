@@ -205,3 +205,44 @@ fn live_manual_change_switches_awake_off_and_is_kept() {
     assert_eq!(state_file::load(&state_file::state_path(&dir)), Ok(None));
     fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+#[ignore]
+fn live_display_changes_and_timer_restore_the_snapshot() {
+    let _live = live_lock();
+    let backend = WindowsPower;
+    let (scheme, originals) = snapshot(&backend);
+    let _guard = SnapshotGuard {
+        backend: WindowsPower,
+        scheme: scheme.clone(),
+        originals,
+    };
+    let dir = temp_state_dir("display-timer");
+    let options = |keep_screen_on| AwakeOptions {
+        keep_screen_on,
+        ends_at_unix: Some(120),
+    };
+    engine::enable(&backend, &dir, options(true), 100).unwrap();
+    for keep in [false, true] {
+        engine::set_options(&backend, &dir, options(keep)).unwrap();
+        let power = engine::power_snapshot(&backend, &dir).unwrap();
+        assert_eq!(power.originals, Some(originals));
+        for key in PowerKey::ALL {
+            let expected = originals
+                .get(key)
+                .map(|value| if key.is_display() && !keep { value } else { 0 });
+            assert_eq!(power.current.get(key), expected);
+        }
+    }
+    assert!(matches!(
+        engine::reconcile(&backend, &dir, 120, false).unwrap(),
+        ReconcileOutcome::AutoOff {
+            reason: AutoOffReason::TimerExpired,
+            ..
+        }
+    ));
+    let power = engine::power_snapshot(&backend, &dir).unwrap();
+    assert_eq!(power.current, originals);
+    assert!(power.originals.is_none());
+    fs::remove_dir_all(dir).ok();
+}

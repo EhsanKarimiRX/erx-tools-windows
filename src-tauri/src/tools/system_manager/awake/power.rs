@@ -170,6 +170,14 @@ pub mod fake {
 }
 
 pub trait PowerBackend {
+    fn plan_name(&self, _scheme: &str) -> Option<String> {
+        None
+    }
+
+    fn plugged_in(&self) -> Option<bool> {
+        None
+    }
+
     /// GUID of the currently active power scheme.
     fn active_scheme(&self) -> PowerResult<String>;
 
@@ -200,8 +208,9 @@ pub mod windows {
         ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, LocalFree,
     };
     use windows_sys::Win32::System::Power::{
-        PowerGetActiveScheme, PowerReadACValueIndex, PowerReadDCValueIndex, PowerSetActiveScheme,
-        PowerWriteACValueIndex, PowerWriteDCValueIndex,
+        GetSystemPowerStatus, PowerGetActiveScheme, PowerReadACValueIndex, PowerReadDCValueIndex,
+        PowerReadFriendlyName, PowerSetActiveScheme, PowerWriteACValueIndex,
+        PowerWriteDCValueIndex, SYSTEM_POWER_STATUS,
     };
     use windows_sys::core::GUID;
 
@@ -308,6 +317,39 @@ pub mod windows {
     pub struct WindowsPower;
 
     impl PowerBackend for WindowsPower {
+        fn plugged_in(&self) -> Option<bool> {
+            let mut status = SYSTEM_POWER_STATUS::default();
+            if unsafe { GetSystemPowerStatus(&mut status) } == 0 {
+                return None;
+            }
+            match status.ACLineStatus {
+                0 => Some(false),
+                1 => Some(true),
+                _ => None,
+            }
+        }
+
+        fn plan_name(&self, scheme: &str) -> Option<String> {
+            let guid = parse_guid(scheme).ok()?;
+            let mut name = [0u16; 512];
+            let mut size = std::mem::size_of_val(&name) as u32;
+            let code = unsafe {
+                PowerReadFriendlyName(
+                    ptr::null_mut(),
+                    &guid,
+                    ptr::null(),
+                    ptr::null(),
+                    name.as_mut_ptr().cast(),
+                    &mut size,
+                )
+            };
+            if code != ERROR_SUCCESS {
+                return None;
+            }
+            let len = name.iter().position(|c| *c == 0).unwrap_or(name.len());
+            (len > 0).then(|| String::from_utf16_lossy(&name[..len]))
+        }
+
         fn active_scheme(&self) -> PowerResult<String> {
             unsafe {
                 let mut guid: *mut GUID = ptr::null_mut();
