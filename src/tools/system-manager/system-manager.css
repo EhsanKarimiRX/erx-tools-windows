@@ -18,7 +18,8 @@
   padding: 16px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  --sm-card-gap: 10px;
+  gap: var(--sm-card-gap);
 }
 
 .sm-card-title {
@@ -103,6 +104,35 @@
 }
 
 /* ----- Awake section ----- */
+
+/* Cancel the extra card gap when the notice occupies no space. */
+.sm-awake-notice {
+  display: grid;
+  grid-template-rows: 0fr;
+  margin-block-start: calc(-1 * var(--sm-card-gap));
+  opacity: 0;
+  transition: opacity 150ms ease-in,
+    grid-template-rows 350ms ease-in-out 150ms,
+    margin-block-start 350ms ease-in-out 150ms;
+}
+
+.sm-awake-notice > div {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.sm-awake-notice[data-open="true"] {
+  grid-template-rows: 1fr;
+  margin-block-start: 0;
+  opacity: 1;
+  transition-delay: 350ms, 0ms, 0ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sm-awake-notice {
+    transition: none;
+  }
+}
 
 .sm-awake-toggle-row {
   display: flex;

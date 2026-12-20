@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -23,7 +23,6 @@ interface BannerEntry {
   id: number;
   variant: BannerVariant;
   message: string;
-  untilEnabled?: boolean;
 }
 
 /** Local drawer state. While Awake is OFF these are pending choices sent
@@ -97,10 +96,21 @@ function PowerTable({ power }: { power: PowerSnapshot | null }) {
   );
 }
 
+function AwakeNotice({ open, children }: { open: boolean; children: ReactNode }) {
+  return (
+    <div className="sm-awake-notice" data-open={open} inert={!open}>
+      <div>{children}</div>
+    </div>
+  );
+}
+
 export default function AwakeSection() {
   const [status, setStatus] = useState<AwakeStatus | null>(null);
   const [power, setPower] = useState<PowerSnapshot | null>(null);
   const requestId = useRef(0);
+  // Keep the last report mounted so it can fade out before its row collapses.
+  const [reportMessage, setReportMessage] = useState("");
+  const [reportOpen, setReportOpen] = useState(false);
   const [banners, setBanners] = useState<BannerEntry[]>([]);
   const [options, setOptions] = useState<DrawerOptions>({ keepScreenOn: true, timerHours: 0 });
   const [optionsOpen, setOptionsOpen] = useState(false);
@@ -110,11 +120,11 @@ export default function AwakeSection() {
   const nextBannerId = useRef(1);
   const resumedShownRef = useRef(false);
 
-  const addBanner = useCallback((variant: BannerVariant, message: string, untilEnabled = false) => {
+  const addBanner = useCallback((variant: BannerVariant, message: string) => {
     setBanners((current) => {
       // Same message twice (event + status poll) shows once.
       if (current.some((entry) => entry.message === message)) return current;
-      return [...current, { id: nextBannerId.current++, variant, message, untilEnabled }];
+      return [...current, { id: nextBannerId.current++, variant, message }];
     });
   }, []);
 
@@ -125,8 +135,7 @@ export default function AwakeSection() {
       if (response.pendingAutoOff) addBanner("warning", response.pendingAutoOff.message);
       if (id !== requestId.current) return;
       if (response.status.state === "on") {
-        setBanners(current => current.some(entry => entry.untilEnabled)
-          ? current.filter(entry => !entry.untilEnabled) : current);
+        setReportOpen(false);
       }
       setPower(response.power);
       setNowUnix(Math.floor(Date.now() / 1000));
@@ -222,11 +231,10 @@ export default function AwakeSection() {
             report.kept > 0
               ? ` ${report.kept} change${report.kept === 1 ? "" : "s"} you made yourself ${report.kept === 1 ? "was" : "were"} kept.`
               : "";
-          addBanner(
-            "info",
+          setReportMessage(
             `Awake is off. ${report.restored} setting${report.restored === 1 ? "" : "s"} restored.${kept}`,
-            true,
           );
+          setReportOpen(true);
         }
       } else {
         const endsAtUnix =
@@ -297,6 +305,12 @@ export default function AwakeSection() {
         </div>
       )}
 
+      <AwakeNotice open={reportOpen}>
+        {reportMessage && (
+          <Banner variant="info" message={reportMessage} onDismiss={() => setReportOpen(false)} />
+        )}
+      </AwakeNotice>
+
       <div className="sm-awake-toggle-row">
         <button
           type="button"
@@ -318,11 +332,11 @@ export default function AwakeSection() {
 
       <PowerTable power={power} />
 
-      {isOn && (
+      <AwakeNotice open={isOn}>
         <WarnNote>
           Awake stays on when you close ERX Tools. Turn it off here to restore your settings.
         </WarnNote>
-      )}
+      </AwakeNotice>
 
       <div className="sm-awake-options">
         <button
