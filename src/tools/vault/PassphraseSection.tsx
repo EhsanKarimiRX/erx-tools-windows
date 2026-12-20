@@ -3,6 +3,7 @@ import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Copy, RefreshCw } from "lucide-react";
 import ProgressBar from "../../shared/ProgressBar";
+import Reveal from "./Reveal";
 import type { PassphraseInfo, RefreshResult } from "./types";
 import { DEFAULT_WORDS, MAX_WORDS, MIN_WORDS, errorText } from "./types";
 
@@ -139,95 +140,107 @@ export default function PassphraseSection({
       )}
 
       {info !== null && (
-        <>
-          <ol className="vt-words">
-            {info.words.map((word, slot) => {
-              const left = info.replacementsLeft[slot] ?? 0;
-              return (
-                <li key={slot} className="vt-word">
-                  <span className="vt-word-number">{slot + 1}</span>
-                  <span className="vt-word-text">{word}</span>
-                  <button
-                    type="button"
-                    className="vt-word-refresh"
-                    onClick={() => void refresh(slot)}
-                    disabled={confirmed || frozen || left === 0}
-                    title={
-                      left === 0
-                        ? "No replacements left for this word"
-                        : `Replace this word (${left} left)`
-                    }
-                    aria-label={`Replace word ${slot + 1}, ${left} replacements left`}
-                  >
-                    <RefreshCw size={14} aria-hidden="true" />
-                    <span className="vt-word-left">{left}</span>
-                  </button>
-                </li>
-              );
-            })}
-          </ol>
+        <Reveal>
+          <div className="vt-pass">
+            <ol className="vt-words">
+              {info.words.map((word, slot) => {
+                const left = info.replacementsLeft[slot] ?? 0;
+                return (
+                  <li key={slot} className="vt-word">
+                    <span className="vt-word-number">{slot + 1}</span>
+                    <span className="vt-word-text">{word}</span>
+                    <button
+                      type="button"
+                      className="vt-word-refresh"
+                      onClick={() => void refresh(slot)}
+                      disabled={confirmed || frozen || left === 0}
+                      title={
+                        left === 0
+                          ? "No replacements left for this word"
+                          : `Replace this word (${left} left)`
+                      }
+                      aria-label={`Replace word ${slot + 1}, ${left} replacements left`}
+                    >
+                      <RefreshCw size={14} aria-hidden="true" />
+                      <span className="vt-word-left">{left}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
 
-          <div className="vt-strength">
-            <ProgressBar
-              value={Math.min(info.strength.bits, 128)}
-              max={128}
-              label="Passphrase strength"
-            />
-            <p className="vt-note">
-              {info.words.length} words are about {Math.round(info.strength.bits)} bits of
-              strength. Against a quantum search (Grover) about{" "}
-              {Math.round(info.strength.groverBits)} bits remain; the slow key
-              derivation (Argon2id) makes guessing far harder in practice.
-            </p>
-            {info.strength.isWeak && (
-              <p className="vt-warning">
-                Fewer than 8 words is weak. Use at least 8 words for anything important.
+            <div className="vt-strength">
+              <ProgressBar
+                value={Math.min(info.strength.bits, 128)}
+                max={128}
+                label="Passphrase strength"
+              />
+              <p className="vt-note">
+                {info.words.length} words are about {Math.round(info.strength.bits)} bits of
+                strength. Against a quantum search (Grover) about{" "}
+                {Math.round(info.strength.groverBits)} bits remain; the slow key
+                derivation (Argon2id) makes guessing far harder in practice.
               </p>
-            )}
-          </div>
+              {info.strength.isWeak && (
+                <p className="vt-warning">
+                  Fewer than 8 words is weak. Use at least 8 words for anything important.
+                </p>
+              )}
+            </div>
 
-          <p className="vt-note">
-            Type the words exactly as shown, with the hyphen where a word has one (for
-            example yo-yo). Capital letters and extra spaces do not matter.
-          </p>
-
-          <div className="vt-warning" role="note">
-            <p>
-              <strong>Write this passphrase down now.</strong> If you lose it, your
-              encrypted file can never be opened again. It is shown only on this screen,
-              never saved on disk, and nobody can reset it.
+            <p className="vt-note">
+              Type the words exactly as shown, with the hyphen where a word has one (for
+              example yo-yo). Capital letters and extra spaces do not matter.
             </p>
-          </div>
 
-          <div className="vt-actions">
-            <button
-              type="button"
-              className="button-secondary"
-              onClick={() => void copy()}
-              disabled={frozen}
-            >
-              <Copy size={14} aria-hidden="true" /> Copy words
-            </button>
-            {copySerial !== null && (
-              <ClipboardFeedback key={copySerial} serial={copySerial} />
-            )}
-          </div>
+            <div className="vt-warning" role="note">
+              <p>
+                <strong>Write this passphrase down now.</strong> If you lose it, your
+                encrypted file can never be opened again. It is shown only on this screen,
+                never saved on disk, and nobody can reset it.
+              </p>
+            </div>
 
-          {confirmed ? (
-            <p className="vt-ok">Passphrase confirmed. It can no longer be changed.</p>
-          ) : (
+            <div>
+              <div className="vt-actions">
+                <button
+                  type="button"
+                  className="button-secondary"
+                  onClick={() => void copy()}
+                  disabled={frozen}
+                >
+                  <Copy size={14} aria-hidden="true" /> Copy words
+                </button>
+              </div>
+              <div className="vt-copy-reveal">
+                <div>
+                  {copySerial !== null && (
+                    <ClipboardFeedback key={copySerial} serial={copySerial} />
+                  )}
+                </div>
+              </div>
+            </div>
+
             <div className="vt-actions">
               <button
                 type="button"
-                className="button-primary"
+                className="button-primary vt-confirm-button"
+                data-confirmed={confirmed}
                 onClick={() => void confirm()}
-                disabled={frozen}
+                disabled={frozen || confirmed}
               >
                 I saved the passphrase
               </button>
             </div>
-          )}
-        </>
+            {confirmed && (
+              <Reveal>
+                <p className="vt-ok" role="status">
+                  Passphrase confirmed. It can no longer be changed.
+                </p>
+              </Reveal>
+            )}
+          </div>
+        </Reveal>
       )}
     </div>
   );

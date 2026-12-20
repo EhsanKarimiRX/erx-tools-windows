@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import DropZone from "../../shared/DropZone";
 import OperationStatus from "./OperationStatus";
 import OutputFolder from "./OutputFolder";
+import Reveal from "./Reveal";
 import { useVaultProgress } from "./progress";
 import type { DecryptPlan, DecryptResult } from "./types";
 import { errorText, formatBytes } from "./types";
@@ -157,34 +158,36 @@ export default function DecryptPanel({ active, onBusyChange }: DecryptPanelProps
   if (result !== null) {
     return (
       <div className="vt-panel" hidden={!active}>
-        <div className="vt-card vt-done">
-          <h2 className="vt-card-title">Decrypted successfully</h2>
-          <p>
-            The original {plan?.isFolder ? "folder" : "file"} ({formatBytes(result.outputBytes)})
-            was restored:
-          </p>
-          <p className="vt-path">{result.outputPath}</p>
-          <p className="vt-note">
-            Its integrity was checked: it matches the file that was encrypted.
-          </p>
-          <div className="vt-actions">
-            <button
-              type="button"
-              className="button-secondary"
-              onClick={() => void reveal(result.outputPath)}
-            >
-              Show in folder
-            </button>
-            <button type="button" className="button-primary" onClick={startOver}>
-              Decrypt another file
-            </button>
-          </div>
-          {message !== null && (
-            <p className="vt-error" role="alert">
-              {message}
+        <Reveal>
+          <div className="vt-card vt-done">
+            <h2 className="vt-card-title">Decrypted successfully</h2>
+            <p>
+              The original {plan?.isFolder ? "folder" : "file"} ({formatBytes(result.outputBytes)})
+              was restored:
             </p>
-          )}
-        </div>
+            <p className="vt-path">{result.outputPath}</p>
+            <p className="vt-note">
+              Its integrity was checked: it matches the file that was encrypted.
+            </p>
+            <div className="vt-actions">
+              <button
+                type="button"
+                className="button-secondary"
+                onClick={() => void reveal(result.outputPath)}
+              >
+                Show in folder
+              </button>
+              <button type="button" className="button-primary" onClick={startOver}>
+                Decrypt another file
+              </button>
+            </div>
+            {message !== null && (
+              <Reveal>
+                <p className="vt-error" role="alert">{message}</p>
+              </Reveal>
+            )}
+          </div>
+        </Reveal>
       </div>
     );
   }
@@ -236,89 +239,97 @@ export default function DecryptPanel({ active, onBusyChange }: DecryptPanelProps
           </div>
         )}
         {planError !== null && (
-          <p className="vt-error" role="alert">
-            {planError}
-          </p>
+          <Reveal>
+            <p className="vt-error" role="alert">{planError}</p>
+          </Reveal>
         )}
       </section>
 
       {hasFile && shownPlan !== null && (
-        <>
-          <section className="vt-card">
-            <h2 className="vt-card-title">2. Enter the passphrase</h2>
-            <label className="vt-label" htmlFor="vt-words">
-              The words of your passphrase
-            </label>
-            <textarea
-              id="vt-words"
-              className="vt-textarea"
-              rows={3}
-              value={words}
-              onChange={(event) => setWords(event.target.value)}
-              placeholder="Type or paste the words, separated by spaces"
-              spellCheck={false}
-              autoComplete="off"
-              autoCapitalize="off"
-              disabled={running}
-            />
-            <p className="vt-note">
-              Capital letters and extra spaces do not matter. Words with a hyphen (like
-              yo-yo) must keep it.
-            </p>
-          </section>
-
-          <section className="vt-card">
-            <h2 className="vt-card-title">3. Decrypt</h2>
-            <fieldset className="vt-fieldset" disabled={running}>
-              <OutputFolder
-                folder={shownPlan.outputDir}
-                custom={outputDir !== null}
+        <Reveal>
+          <div className="vt-panel">
+            <section className="vt-card">
+              <h2 className="vt-card-title">2. Enter the passphrase</h2>
+              <label className="vt-label" htmlFor="vt-words">
+                The words of your passphrase
+              </label>
+              <textarea
+                id="vt-words"
+                className="vt-textarea"
+                rows={3}
+                value={words}
+                onChange={(event) => setWords(event.target.value)}
+                placeholder="Type or paste the words, separated by spaces"
+                spellCheck={false}
+                autoComplete="off"
+                autoCapitalize="off"
                 disabled={running}
-                onPick={() => void pickFolder()}
-                onReset={() => {
-                  setOutputDir(null);
-                  setOverwrite(false);
-                }}
               />
               <p className="vt-note">
-                The restored {shownPlan.isFolder ? "folder" : "file"} gets its original name (shown when it is done). If
-                that name is already used in the folder, a number is added, so nothing is
-                overwritten.
+                Capital letters and extra spaces do not matter. Words with a hyphen (like
+                yo-yo) must keep it.
               </p>
-            </fieldset>
+            </section>
 
-            {running ? (
-              <OperationStatus
-                view={view}
-                workingLabel="Decrypting..."
-                cancelling={cancelling}
-                onCancel={() => void cancel()}
-              />
-            ) : (
-              <div className="vt-actions">
-                <button
-                  type="button"
-                  className="button-primary"
-                  onClick={() => void run()}
-                  disabled={!canDecrypt}
-                >
-                  Decrypt file
-                </button>
-              </div>
-            )}
-            {notice !== null && <p className="vt-note">{notice}</p>}
-            {message !== null && (
-              <p className="vt-error" role="alert">
-                {message}
-              </p>
-            )}
-          </section>
-        </>
+            <section className="vt-card">
+              <h2 className="vt-card-title">3. Decrypt</h2>
+              <fieldset className="vt-fieldset" disabled={running}>
+                <OutputFolder
+                  folder={shownPlan.outputDir}
+                  custom={outputDir !== null}
+                  disabled={running}
+                  onPick={() => void pickFolder()}
+                  onReset={() => {
+                    setOutputDir(null);
+                    setOverwrite(false);
+                  }}
+                />
+                <p className="vt-note">
+                  The restored {shownPlan.isFolder ? "folder" : "file"} gets its original name (shown when it is done). If
+                  that name is already used in the folder, a number is added, so nothing is
+                  overwritten.
+                </p>
+              </fieldset>
+
+              {running ? (
+                <Reveal>
+                  <OperationStatus
+                    view={view}
+                    workingLabel="Decrypting..."
+                    cancelling={cancelling}
+                    onCancel={() => void cancel()}
+                  />
+                </Reveal>
+              ) : (
+                <div className="vt-actions">
+                  <button
+                    type="button"
+                    className="button-primary"
+                    onClick={() => void run()}
+                    disabled={!canDecrypt}
+                  >
+                    Decrypt file
+                  </button>
+                </div>
+              )}
+              {notice !== null && (
+                <Reveal>
+                  <p className="vt-note" role="status">{notice}</p>
+                </Reveal>
+              )}
+              {message !== null && (
+                <Reveal>
+                  <p className="vt-error" role="alert">{message}</p>
+                </Reveal>
+              )}
+            </section>
+          </div>
+        </Reveal>
       )}
       {!hasFile && message !== null && (
-        <p className="vt-error" role="alert">
-          {message}
-        </p>
+        <Reveal>
+          <p className="vt-error" role="alert">{message}</p>
+        </Reveal>
       )}
     </div>
   );

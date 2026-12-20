@@ -51,9 +51,10 @@
 /* ----- Panels and cards ----- */
 
 .vt-panel {
+  --vt-panel-gap: 14px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--vt-panel-gap);
 }
 
 .vt-panel[hidden] {
@@ -61,9 +62,10 @@
 }
 
 .vt-card {
+  --vt-card-gap: 12px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--vt-card-gap);
   padding: 16px;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -230,9 +232,69 @@
 /* ----- Passphrase ----- */
 
 .vt-pass {
+  --vt-pass-gap: 12px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--vt-pass-gap);
+}
+
+.button-primary.vt-confirm-button[data-confirmed="true"] {
+  background: color-mix(in srgb, var(--text-muted) 16%, var(--surface));
+  border-color: var(--border-strong);
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+.vt-reveal,
+.vt-copy-reveal {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+
+.vt-reveal > div,
+.vt-copy-reveal > div {
+  min-height: 0;
+  min-width: 0;
+}
+
+.vt-reveal {
+  animation: vt-reveal 350ms ease-out;
+}
+
+.vt-pass > .vt-reveal {
+  --vt-reveal-start-margin: calc(-1 * var(--vt-pass-gap));
+}
+
+.vt-card > .vt-reveal {
+  --vt-reveal-start-margin: calc(-1 * var(--vt-card-gap));
+}
+
+.vt-panel > .vt-reveal:not(:first-child) {
+  --vt-reveal-start-margin: calc(-1 * var(--vt-panel-gap));
+}
+
+.vt-copy-reveal:has(.clipboard-feedback) {
+  margin-block-start: var(--vt-pass-gap);
+  animation: vt-reveal 300ms ease-out;
+}
+
+@keyframes vt-reveal {
+  from {
+    grid-template-rows: 0fr;
+    margin-block-start: var(--vt-reveal-start-margin, 0px);
+    opacity: 0;
+    overflow: hidden;
+  }
+  to {
+    overflow: hidden;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vt-reveal,
+  .vt-copy-reveal:has(.clipboard-feedback) {
+    animation: none;
+  }
 }
 
 .vt-words {
