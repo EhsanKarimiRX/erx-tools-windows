@@ -168,3 +168,78 @@ fn retention_only_prunes_verified_files_from_the_same_notebook() {
     config.snapshot(&data, &settings).unwrap();
     assert_eq!(files().len(), 3);
 }
+
+#[test]
+#[ignore = "Windows disk regression with production backup encryption"]
+fn default_history_survives_unavailable_destination_and_keeps_latest_twenty() {
+    let dir = TempDir::new();
+    let root = TempDir::new();
+    let folder = root.path.join("destination");
+    let offline = root.path.join("offline");
+    fs::create_dir(&folder).unwrap();
+    let mut notes = NotesSession::new(real_store(&dir.path), Box::new(RealClock));
+    notes
+        .enable_hello(NotesKeys::synthetic_hello(), true)
+        .unwrap();
+    notes.create_note("Synthetic", "آزمون 📝").unwrap();
+    let keep = notes.backup_view().unwrap().keep;
+    assert_eq!(keep, Some(20));
+    let words = Zeroizing::new(notes.generate_export_words(8).unwrap().words.join(" "));
+    notes.confirm_export_words_saved().unwrap();
+    assert!(notes.retype_export_words(&words).unwrap());
+    notes
+        .configure_backup(Action::Setup { keep }, Some(folder.clone()))
+        .unwrap();
+    let settings = super::commands::production_settings().unwrap();
+    let mut history = std::collections::VecDeque::new();
+    for index in 1..=24 {
+        notes.lock();
+        notes
+            .open_hello(NotesKeys::synthetic_hello(), false)
+            .unwrap();
+        let (config, data) = notes.take_backup().unwrap().unwrap();
+        assert_eq!(config.keep, keep);
+        assert!(notes.take_backup().unwrap().is_none());
+        if index == 21 || index == 22 {
+            fs::rename(&folder, &offline).unwrap();
+            if index == 22 {
+                fs::write(&folder, b"occupied").unwrap();
+            }
+            assert_eq!(
+                config.snapshot(&data, &settings),
+                Err(NotesError::BackupFolder)
+            );
+            if index == 22 {
+                assert_eq!(fs::read(&folder).unwrap(), b"occupied");
+                fs::remove_file(&folder).unwrap();
+            }
+            fs::rename(&offline, &folder).unwrap();
+            assert_eq!(fs::read_dir(&folder).unwrap().count(), 20);
+            assert!(history.iter().all(|p: &std::path::PathBuf| p.exists()));
+            continue;
+        }
+        config.snapshot(&data, &settings).unwrap();
+        let files: Vec<_> = fs::read_dir(&folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        assert_eq!(files.len(), (history.len() + 1).min(20));
+        let new = files.iter().find(|p| !history.contains(p)).unwrap().clone();
+        history.push_back(new);
+        if history.len() > 20 {
+            assert!(!history.pop_front().unwrap().exists());
+        }
+        assert!(history.iter().all(|p| p.exists()));
+        if index == 24 {
+            let file = fs::read(history.back().unwrap()).unwrap();
+            assert!(matches!(
+                open_export_typed(&file, "invalid").unwrap(),
+                ImportOutcome::WrongPassphrase
+            ));
+            let ImportOutcome::Opened(restored) = open_export_typed(&file, &words).unwrap() else {
+                panic!("Restore failed");
+            };
+            assert!(restored == data.notes);
+        }
+    }
+}
