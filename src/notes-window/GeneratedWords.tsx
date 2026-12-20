@@ -1,5 +1,4 @@
 import { ClipboardFeedback } from "../shared/ClipboardFeedback";
-import type { ReactNode } from "react";
 import { Copy, RefreshCw } from "lucide-react";
 import type { WordsView } from "./types";
 
@@ -10,9 +9,7 @@ interface GeneratedWordsProps {
   savedTick: boolean;
   onRefresh: (slot: number) => void;
   onCopy: () => void;
-  onStartOver?: () => void;
   onSavedTickChange: (checked: boolean) => void;
-  copyActions?: ReactNode;
   onConfirm: () => void;
   confirmActionsClass?: string;
 }
@@ -24,9 +21,7 @@ export default function GeneratedWords({
   savedTick,
   onRefresh,
   onCopy,
-  onStartOver,
   onSavedTickChange,
-  copyActions,
   onConfirm,
   confirmActionsClass = "nw-actions",
 }: GeneratedWordsProps) {
@@ -79,17 +74,6 @@ export default function GeneratedWords({
             <Copy size={14} aria-hidden="true" />
             Copy words
           </button>
-          {onStartOver && (
-            <button
-              type="button"
-              className="nw-button-secondary"
-              onClick={onStartOver}
-              disabled={working}
-            >
-              Start over
-            </button>
-          )}
-          {copyActions}
         </div>
         <p className="nw-muted">
           Other programs can read the clipboard while the words are on it.

@@ -1238,11 +1238,11 @@
   .nw-pref-group { padding-inline: 12px; }
 }
 
-.nw-screen-changing {
+.nw-screen-with-footer {
   height: 100%;
 }
 
-.nw-change {
+.nw-screen-scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -1253,11 +1253,11 @@
   gap: 16px;
 }
 
-.nw-change > * {
+.nw-screen-scroll > * {
   flex-shrink: 0;
 }
 
-.nw-change-footer {
+.nw-screen-footer {
   flex: 0 0 auto;
   justify-content: flex-end;
   padding-top: 12px;
@@ -1392,6 +1392,11 @@
   width: 100%;
   max-width: none;
   margin: 0;
+}
+
+.nw-dialog > .nw-screen-with-footer {
+  height: auto;
+  min-height: 0;
 }
 
 /* Indeterminate progress while an export or import is running. */

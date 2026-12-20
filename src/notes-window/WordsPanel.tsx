@@ -225,116 +225,113 @@ export default function WordsPanel({ onReady, onCancel, backup = false }: WordsP
   }
 
   return (
-    <div className="nw-screen" onKeyDown={handleKeyDown}>
-      <h2 id="nw-word-title" ref={headingRef} tabIndex={-1}>
-        {backup ? "Backup passphrase" : "Words for this exported file"}
-      </h2>
+    <div className="nw-screen nw-screen-with-footer" onKeyDown={handleKeyDown}>
+      <div className="nw-screen-scroll">
+        <h2 id="nw-word-title" ref={headingRef} tabIndex={-1}>
+          {backup ? "Backup passphrase" : "Words for this exported file"}
+        </h2>
 
-      {phase === "choose" && (
-        <>
-          {backup ? (
-            <p>Save these words outside this device. You will need them to restore each backup made with this passphrase.</p>
-          ) : <p>
-            These words protect only this exported file. They are different
-            from your notebook words. If you lose them, nobody can recover the
-            file, not even us. This file keeps its own words if you change your
-            Secure Notes password later.
-          </p>}
-          <div className="nw-field">
-            <label htmlFor="nw-export-word-count">Number of words</label>
-            <select
-              id="nw-export-word-count"
-              ref={wordCountRef}
-              className="nw-select"
-              value={count}
-              onChange={(event) => setCount(Number(event.target.value))}
-              disabled={working}
-            >
-              {WORD_COUNTS.map((value) => (
-                <option key={value} value={value}>
-                  {value}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="nw-actions">
-            <button
-              type="button"
-              className="nw-button-primary"
-              onClick={() => void handleGenerate()}
-              disabled={working}
-            >
-              Generate words
-            </button>
-            <button
-              type="button"
-              className="nw-button-secondary"
-              onClick={handleCancel}
-              disabled={working}
-            >
-              Cancel
-            </button>
-          </div>
-        </>
-      )}
+        {phase === "choose" && (
+          <>
+            {backup ? (
+              <p>Save these words outside this device. You will need them to restore each backup made with this passphrase.</p>
+            ) : <p>
+              These words protect only this exported file. They are different
+              from your notebook words. If you lose them, nobody can recover the
+              file, not even us. This file keeps its own words if you change your
+              Secure Notes password later.
+            </p>}
+            <div className="nw-field">
+              <label htmlFor="nw-export-word-count">Number of words</label>
+              <select
+                id="nw-export-word-count"
+                ref={wordCountRef}
+                className="nw-select"
+                value={count}
+                onChange={(event) => setCount(Number(event.target.value))}
+                disabled={working}
+              >
+                {WORD_COUNTS.map((value) => (
+                  <option key={value} value={value}>
+                    {value}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="nw-actions">
+              <button
+                type="button"
+                className="nw-button-primary"
+                onClick={() => void handleGenerate()}
+                disabled={working}
+              >
+                Generate words
+              </button>
+            </div>
+          </>
+        )}
 
-      {phase === "words" && info !== null && (
-        <GeneratedWords
-          info={info}
-          working={working}
-          copySerial={copySerial}
-          savedTick={savedTick}
-          onRefresh={(slot) => void handleRefresh(slot)}
-          onCopy={() => void handleCopy()}
-          onStartOver={handleStartOver}
-          onSavedTickChange={setSavedTick}
-          copyActions={
-            <button
-              type="button"
-              className="nw-button-secondary"
-              onClick={handleCancel}
-              disabled={working}
-            >
-              Cancel
-            </button>
-          }
-          onConfirm={() => void handleConfirm()}
-        />
-      )}
+        {phase === "words" && info !== null && (
+          <GeneratedWords
+            info={info}
+            working={working}
+            copySerial={copySerial}
+            savedTick={savedTick}
+            onRefresh={(slot) => void handleRefresh(slot)}
+            onCopy={() => void handleCopy()}
+            onSavedTickChange={setSavedTick}
+            onConfirm={() => void handleConfirm()}
+          />
+        )}
 
-      {phase === "retype" && (
-        <>
-          {copySerial !== null && (
-            <ClipboardFeedback key={copySerial} serial={copySerial} />
-          )}
-          <p>Type the words again to confirm that you saved them.</p>
-          <div className="nw-field">
-            <label htmlFor="nw-export-retype">Your words</label>
-            <textarea
-              id="nw-export-retype"
-              data-clipboard-context="export"
-              ref={textareaRef}
-              className="nw-textarea"
-              rows={3}
-              value={typed}
-              onChange={(event) => setTyped(event.target.value)}
-              spellCheck={false}
-              autoComplete="off"
-              autoCorrect="off"
-              autoCapitalize="off"
-              dir="ltr"
-              disabled={working}
-            />
-          </div>
-          <div className="nw-actions">
-            <button
-              type="button"
-              className="nw-button-primary"
-              onClick={() => void handleCheck()}
-              disabled={working}
-            >
-              Check words
-            </button>
+        {phase === "retype" && (
+          <>
+            {copySerial !== null && (
+              <ClipboardFeedback key={copySerial} serial={copySerial} />
+            )}
+            <p>Type the words again to confirm that you saved them.</p>
+            <div className="nw-field">
+              <label htmlFor="nw-export-retype">Your words</label>
+              <textarea
+                id="nw-export-retype"
+                data-clipboard-context="export"
+                ref={textareaRef}
+                className="nw-textarea"
+                rows={3}
+                value={typed}
+                onChange={(event) => setTyped(event.target.value)}
+                spellCheck={false}
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="off"
+                dir="ltr"
+                disabled={working}
+              />
+            </div>
+            <div className="nw-actions">
+              <button
+                type="button"
+                className="nw-button-primary"
+                onClick={() => void handleCheck()}
+                disabled={working}
+              >
+                Check words
+              </button>
+            </div>
+          </>
+        )}
+
+        {phase === "matched" && <p>The words match.</p>}
+
+        {error !== null && (
+          <p className="nw-error" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+      {phase !== "matched" && (
+        <footer className="nw-settings-actions nw-screen-footer">
+          {(phase === "words" || phase === "retype") && (
             <button
               type="button"
               className="nw-button-secondary"
@@ -343,24 +340,16 @@ export default function WordsPanel({ onReady, onCancel, backup = false }: WordsP
             >
               Start over
             </button>
-            <button
-              type="button"
-              className="nw-button-secondary"
-              onClick={handleCancel}
-              disabled={working}
-            >
-              Cancel
-            </button>
-          </div>
-        </>
-      )}
-
-      {phase === "matched" && <p>The words match.</p>}
-
-      {error !== null && (
-        <p className="nw-error" role="alert">
-          {error}
-        </p>
+          )}
+          <button
+            type="button"
+            className="nw-button-secondary"
+            onClick={handleCancel}
+            disabled={working}
+          >
+            Cancel
+          </button>
+        </footer>
       )}
     </div>
   );

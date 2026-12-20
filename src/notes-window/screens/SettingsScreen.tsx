@@ -426,7 +426,7 @@ export default function SettingsScreen({ onBack, ref }: SettingsScreenProps) {
   }
 
   return (
-    <div className={changing ? "nw-screen nw-screen-changing" : "nw-screen"}>
+    <div className={changing ? "nw-screen nw-screen-with-footer" : "nw-screen"}>
       {!changing && (
         <>
           <div className="nw-settings-bar">
@@ -579,7 +579,7 @@ export default function SettingsScreen({ onBack, ref }: SettingsScreenProps) {
       )}
 
       {changing && (
-        <div className="nw-change">
+        <div className="nw-screen-scroll">
           <h2>{hello ? "Switch to passphrase only" : "Change passphrase"}</h2>
 
           {phase === "choose" && (
@@ -721,7 +721,7 @@ export default function SettingsScreen({ onBack, ref }: SettingsScreenProps) {
       )}
 
       {changing && phase !== "done" && (
-        <footer className="nw-settings-actions nw-change-footer">
+        <footer className="nw-settings-actions nw-screen-footer">
           {phase === "words" && info !== null && (
             <button
               type="button"

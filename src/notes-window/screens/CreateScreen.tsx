@@ -193,153 +193,150 @@ export default function CreateScreen({ onCreated }: CreateScreenProps) {
   }
 
   return (
-    <div className="nw-screen">
-      <h2>Create your Secure Notes</h2>
+    <div className="nw-screen nw-screen-with-footer">
+      <div className="nw-screen-scroll">
+        <h2>Create your Secure Notes</h2>
 
-      {phase === "method" && (
-        <>
-          <p>Both methods encrypt your notes with XChaCha20-Poly1305 (256-bit).</p>
-          <section className="nw-method">
-            <h3>Windows Hello</h3>
-            <p>Use your Windows PIN on this device. Anyone with your PIN and this device can open your notes. Requires a compatible TPM.</p>
-            <p className="nw-hint">If you lose access to Hello, you can recover only notes you exported. Keep the export and its passphrase safe.</p>
-            <button className="nw-button-primary" disabled={working} onClick={createHello}>
-              {working ? "Waiting for Windows…" : "Use Windows Hello"}
-            </button>
-          </section>
-          <section className="nw-method">
-            <h3>Passphrase only</h3>
-            <p>Enter a separate set of words each time. Choose this for access independent of Windows. Longer random phrases are harder to guess.</p>
-            <button className="nw-button-secondary" disabled={working}
-              onClick={() => { setError(null); setPhase("choose"); }}>
-              Use a passphrase
-            </button>
-          </section>
-        </>
-      )}
-      {phase === "choose" && (
-        <>
-          {hasTpm && (
-            <button className="nw-button-secondary" disabled={working} onClick={() => setPhase("method")}>
-              Back to protection options
-            </button>
-          )}
-          <p>
-            Your notes are encrypted on this PC and protected by a set of words.
-            If you lose the words, nobody can recover your notes, not even us.
-            Write the words down on paper or keep them somewhere safe.
-          </p>
-          <div className="nw-field">
-            <label htmlFor="nw-word-count">Number of words</label>
-            <select
-              id="nw-word-count"
-              className="nw-select"
-              value={count}
-              onChange={(event) => setCount(Number(event.target.value))}
-              disabled={working}
-            >
-              {WORD_COUNTS.map((value) => (
-                <option key={value} value={value}>
-                  {value}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="nw-actions">
-            <button
-              type="button"
-              className="nw-button-primary"
-              onClick={() => void handleGenerate()}
-              disabled={working}
-            >
-              Generate words
-            </button>
-          </div>
-        </>
-      )}
+        {phase === "method" && (
+          <>
+            <p>Both methods encrypt your notes with XChaCha20-Poly1305 (256-bit).</p>
+            <section className="nw-method">
+              <h3>Windows Hello</h3>
+              <p>Use your Windows PIN on this device. Anyone with your PIN and this device can open your notes. Requires a compatible TPM.</p>
+              <p className="nw-hint">If you lose access to Hello, you can recover only notes you exported. Keep the export and its passphrase safe.</p>
+              <button className="nw-button-primary" disabled={working} onClick={createHello}>
+                {working ? "Waiting for Windows…" : "Use Windows Hello"}
+              </button>
+            </section>
+            <section className="nw-method">
+              <h3>Passphrase only</h3>
+              <p>Enter a separate set of words each time. Choose this for access independent of Windows. Longer random phrases are harder to guess.</p>
+              <button className="nw-button-secondary" disabled={working}
+                onClick={() => { setError(null); setPhase("choose"); }}>
+                Use a passphrase
+              </button>
+            </section>
+          </>
+        )}
+        {phase === "choose" && (
+          <>
+            {hasTpm && (
+              <button className="nw-button-secondary" disabled={working} onClick={() => setPhase("method")}>
+                Back to protection options
+              </button>
+            )}
+            <p>
+              Your notes are encrypted on this PC and protected by a set of words.
+              If you lose the words, nobody can recover your notes, not even us.
+              Write the words down on paper or keep them somewhere safe.
+            </p>
+            <div className="nw-field">
+              <label htmlFor="nw-word-count">Number of words</label>
+              <select
+                id="nw-word-count"
+                className="nw-select"
+                value={count}
+                onChange={(event) => setCount(Number(event.target.value))}
+                disabled={working}
+              >
+                {WORD_COUNTS.map((value) => (
+                  <option key={value} value={value}>
+                    {value}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="nw-actions">
+              <button
+                type="button"
+                className="nw-button-primary"
+                onClick={() => void handleGenerate()}
+                disabled={working}
+              >
+                Generate words
+              </button>
+            </div>
+          </>
+        )}
 
-      {phase === "words" && info !== null && (
-        <GeneratedWords
-          info={info}
-          working={working}
-          copySerial={copySerial}
-          savedTick={savedTick}
-          onRefresh={(slot) => void handleRefresh(slot)}
-          onCopy={() => void handleCopy()}
-          onStartOver={handleStartOver}
-          onSavedTickChange={setSavedTick}
-          onConfirm={() => void handleConfirm()}
-        />
-      )}
-
-      {phase === "retype" && (
-        <>
-          {copySerial !== null && (
-            <ClipboardFeedback key={copySerial} serial={copySerial} />
-          )}
-          <p>Type the words again to confirm that you saved them.</p>
-          <textarea
-            className="nw-textarea"
-            rows={3}
-            value={typed}
-            onChange={(event) => setTyped(event.target.value)}
-            spellCheck={false}
-            autoComplete="off"
-            autoCorrect="off"
-            autoCapitalize="off"
-            dir="ltr"
-            aria-label="Your words"
-            disabled={working}
+        {phase === "words" && info !== null && (
+          <GeneratedWords
+            info={info}
+            working={working}
+            copySerial={copySerial}
+            savedTick={savedTick}
+            onRefresh={(slot) => void handleRefresh(slot)}
+            onCopy={() => void handleCopy()}
+            onSavedTickChange={setSavedTick}
+            onConfirm={() => void handleConfirm()}
           />
-          <div className="nw-actions">
-            <button
-              type="button"
-              className="nw-button-primary"
-              onClick={() => void handleCheck()}
-              disabled={working}
-            >
-              Check words
-            </button>
-            <button
-              type="button"
-              className="nw-button-secondary"
-              onClick={handleStartOver}
-              disabled={working}
-            >
-              Start over
-            </button>
-          </div>
-        </>
-      )}
+        )}
 
-      {phase === "ready" && (
-        <>
-          <p>The words match.</p>
-          <div className="nw-actions">
-            <button
-              type="button"
-              className="nw-button-primary"
-              onClick={() => void handleCreate()}
+        {phase === "retype" && (
+          <>
+            {copySerial !== null && (
+              <ClipboardFeedback key={copySerial} serial={copySerial} />
+            )}
+            <p>Type the words again to confirm that you saved them.</p>
+            <textarea
+              className="nw-textarea"
+              rows={3}
+              value={typed}
+              onChange={(event) => setTyped(event.target.value)}
+              spellCheck={false}
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="off"
+              dir="ltr"
+              aria-label="Your words"
               disabled={working}
-            >
-              {working ? "Creating... this takes about a second" : "Create notes"}
-            </button>
-            <button
-              type="button"
-              className="nw-button-secondary"
-              onClick={handleStartOver}
-              disabled={working}
-            >
-              Start over
-            </button>
-          </div>
-        </>
-      )}
+            />
+            <div className="nw-actions">
+              <button
+                type="button"
+                className="nw-button-primary"
+                onClick={() => void handleCheck()}
+                disabled={working}
+              >
+                Check words
+              </button>
+            </div>
+          </>
+        )}
 
-      {error !== null && (
-        <p className="nw-error" role="alert">
-          {error}
-        </p>
+        {phase === "ready" && (
+          <>
+            <p>The words match.</p>
+            <div className="nw-actions">
+              <button
+                type="button"
+                className="nw-button-primary"
+                onClick={() => void handleCreate()}
+                disabled={working}
+              >
+                {working ? "Creating... this takes about a second" : "Create notes"}
+              </button>
+            </div>
+          </>
+        )}
+
+        {error !== null && (
+          <p className="nw-error" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+      {(phase === "words" || phase === "retype" || phase === "ready") && (
+        <footer className="nw-settings-actions nw-screen-footer">
+          <button
+            type="button"
+            className="nw-button-secondary"
+            onClick={handleStartOver}
+            disabled={working}
+          >
+            Start over
+          </button>
+        </footer>
       )}
     </div>
   );
