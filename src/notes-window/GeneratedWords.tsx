@@ -10,12 +10,11 @@ interface GeneratedWordsProps {
   savedTick: boolean;
   onRefresh: (slot: number) => void;
   onCopy: () => void;
-  onStartOver: () => void;
+  onStartOver?: () => void;
   onSavedTickChange: (checked: boolean) => void;
   copyActions?: ReactNode;
   onConfirm: () => void;
   confirmActionsClass?: string;
-  extraConfirmAction?: ReactNode;
 }
 
 export default function GeneratedWords({
@@ -30,7 +29,6 @@ export default function GeneratedWords({
   copyActions,
   onConfirm,
   confirmActionsClass = "nw-actions",
-  extraConfirmAction,
 }: GeneratedWordsProps) {
   return (
     <>
@@ -81,14 +79,16 @@ export default function GeneratedWords({
             <Copy size={14} aria-hidden="true" />
             Copy words
           </button>
-          <button
-            type="button"
-            className="nw-button-secondary"
-            onClick={onStartOver}
-            disabled={working}
-          >
-            Start over
-          </button>
+          {onStartOver && (
+            <button
+              type="button"
+              className="nw-button-secondary"
+              onClick={onStartOver}
+              disabled={working}
+            >
+              Start over
+            </button>
+          )}
           {copyActions}
         </div>
         <p className="nw-muted">
@@ -118,7 +118,6 @@ export default function GeneratedWords({
         >
           Continue
         </button>
-        {extraConfirmAction}
       </div>
     </>
   );

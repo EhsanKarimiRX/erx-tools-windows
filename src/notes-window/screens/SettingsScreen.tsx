@@ -426,7 +426,7 @@ export default function SettingsScreen({ onBack, ref }: SettingsScreenProps) {
   }
 
   return (
-    <div className="nw-screen">
+    <div className={changing ? "nw-screen nw-screen-changing" : "nw-screen"}>
       {!changing && (
         <>
           <div className="nw-settings-bar">
@@ -612,14 +612,6 @@ export default function SettingsScreen({ onBack, ref }: SettingsScreenProps) {
                 >
                   Start
                 </button>
-                <button
-                  type="button"
-                  className="nw-button-secondary"
-                  onClick={handleCancel}
-                  disabled={working}
-                >
-                  Cancel
-                </button>
               </div>
             </>
           )}
@@ -632,20 +624,9 @@ export default function SettingsScreen({ onBack, ref }: SettingsScreenProps) {
               savedTick={savedTick}
               onRefresh={(slot) => void handleRefresh(slot)}
               onCopy={() => void handleCopy()}
-              onStartOver={resetChange}
               onSavedTickChange={setSavedTick}
               onConfirm={() => void handleConfirm()}
               confirmActionsClass="nw-settings-actions"
-              extraConfirmAction={
-                <button
-                  type="button"
-                  className="nw-button-secondary"
-                  onClick={handleCancel}
-                  disabled={working}
-                >
-                  Cancel
-                </button>
-              }
             />
           )}
 
@@ -706,14 +687,6 @@ export default function SettingsScreen({ onBack, ref }: SettingsScreenProps) {
                     ? "Updating protection…"
                     : hello ? "Verify and switch" : "Change passphrase"}
                 </button>
-                <button
-                  type="button"
-                  className="nw-button-secondary"
-                  onClick={handleCancel}
-                  disabled={working}
-                >
-                  Cancel
-                </button>
               </div>
             </>
           )}
@@ -745,6 +718,29 @@ export default function SettingsScreen({ onBack, ref }: SettingsScreenProps) {
             </p>
           )}
         </div>
+      )}
+
+      {changing && phase !== "done" && (
+        <footer className="nw-settings-actions nw-change-footer">
+          {phase === "words" && info !== null && (
+            <button
+              type="button"
+              className="nw-button-secondary"
+              onClick={resetChange}
+              disabled={working}
+            >
+              Start over
+            </button>
+          )}
+          <button
+            type="button"
+            className="nw-button-secondary"
+            onClick={handleCancel}
+            disabled={working}
+          >
+            Cancel
+          </button>
+        </footer>
       )}
 
       {/* The pending editor edit is sent when NotesScreen unmounts; the

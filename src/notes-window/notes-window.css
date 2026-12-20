@@ -1238,10 +1238,30 @@
   .nw-pref-group { padding-inline: 12px; }
 }
 
+.nw-screen-changing {
+  height: 100%;
+}
+
 .nw-change {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  /* Leave room for focus outlines inside the scrolling area. */
+  padding: 4px;
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+.nw-change > * {
+  flex-shrink: 0;
+}
+
+.nw-change-footer {
+  flex: 0 0 auto;
+  justify-content: flex-end;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
 }
 
 /* ---------- Export menu and status messages ---------- */
