@@ -51,18 +51,7 @@ pub fn run() {
             {
                 api.prevent_close();
             }
-            // Awake R7: closing the app while Awake is on must ask the user
-            // first. This handler also looks after the Secure Notes window
-            // below; nothing else chains here today.
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event
-                && window.label() == "main"
-                && tools::system_manager::awake::commands::is_on_for_close_check(
-                    window.app_handle(),
-                )
-            {
-                api.prevent_close();
-                let _ = window.app_handle().emit("awake://close-requested", ());
-            }
+            // Closing main leaves Awake settings in place, regardless of the current page.
             if let tauri::WindowEvent::Destroyed = event {
                 tools::notes::window::on_destroyed(window.app_handle(), window.label());
             }
@@ -104,7 +93,6 @@ pub fn run() {
             tools::system_manager::awake::commands::awake_enable,
             tools::system_manager::awake::commands::awake_disable,
             tools::system_manager::awake::commands::awake_set_options,
-            tools::system_manager::awake::commands::awake_exit,
             tools::system_manager::quick_launch::commands::quick_launch_info,
             tools::system_manager::quick_launch::commands::quick_launch_open,
             tools::system_manager::system_info::commands::system_info_get,

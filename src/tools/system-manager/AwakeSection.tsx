@@ -105,7 +105,6 @@ export default function AwakeSection() {
   const [options, setOptions] = useState<DrawerOptions>({ keepScreenOn: true, timerHours: 0 });
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [closeDialogOpen, setCloseDialogOpen] = useState(false);
   const [nowUnix, setNowUnix] = useState(() => Math.floor(Date.now() / 1000));
 
   const nextBannerId = useRef(1);
@@ -161,7 +160,7 @@ export default function AwakeSection() {
     };
   }, [refresh]);
 
-  // Backend events (R4/R7): status changes, auto-off, close request.
+  // Refresh after status changes and surface automatic shutdowns.
   useEffect(() => {
     const unlistens: Array<() => void> = [];
     let cancelled = false;
@@ -177,7 +176,6 @@ export default function AwakeSection() {
         addBanner("warning", event.payload.message);
       }),
     );
-    track(listen<null>("awake://close-requested", () => setCloseDialogOpen(true)));
     return () => {
       cancelled = true;
       unlistens.forEach((unlisten) => unlisten());
@@ -277,17 +275,6 @@ export default function AwakeSection() {
     [status, options, busy, addBanner, refresh],
   );
 
-  const chooseOnExit = useCallback(async (choice: "restore_and_close" | "keep_and_close" | "cancel") => {
-    setCloseDialogOpen(false);
-    if (choice === "cancel") return;
-    try {
-      await invoke("awake_exit", { choice });
-      // The app exits; nothing to render afterwards.
-    } catch {
-      // The window may already be gone; nothing sensible to show.
-    }
-  }, []);
-
   const isOn = status?.state === "on";
 
   return (
@@ -333,8 +320,7 @@ export default function AwakeSection() {
 
       {isOn && (
         <WarnNote>
-          You can close ERX Tools and Awake will stay on. Open ERX Tools later to turn Awake
-          off and restore your original settings.
+          Awake stays on when you close ERX Tools. Turn it off here to restore your settings.
         </WarnNote>
       )}
 
@@ -381,7 +367,7 @@ export default function AwakeSection() {
                 ))}
               </select>
             </label>
-            <p className="sm-note-info">The timer only runs while ERX Tools is open.</p>
+            <p className="sm-note-info">If the timer expires while ERX Tools is closed, settings are restored the next time it opens.</p>
           </div>
         )}
       </div>
@@ -394,47 +380,6 @@ export default function AwakeSection() {
         Awake only blocks automatic sleep and screen-off. Clicking Sleep or shutting down still
         works, and closing a laptop lid follows your Windows lid setting.
       </InfoNote>
-
-      {closeDialogOpen && (
-        <div className="sm-dialog-overlay">
-          <div className="sm-dialog" role="dialog" aria-modal="true" aria-labelledby="sm-awake-dialog-title">
-            <h3 id="sm-awake-dialog-title" className="sm-dialog-title">
-              Awake is still on
-            </h3>
-            <p className="sm-dialog-text">
-              Awake is keeping this PC awake. What should happen?
-            </p>
-            {status?.state === "on" && status.endsAtUnix !== null && (
-              <p className="sm-dialog-text">
-                Note: the timer only runs while ERX Tools is open.
-              </p>
-            )}
-            <div className="sm-dialog-buttons">
-              <button
-                type="button"
-                className="button-primary"
-                onClick={() => void chooseOnExit("restore_and_close")}
-              >
-                Restore settings and close
-              </button>
-              <button
-                type="button"
-                className="sm-dialog-button"
-                onClick={() => void chooseOnExit("keep_and_close")}
-              >
-                Keep Awake on and close
-              </button>
-              <button
-                type="button"
-                className="sm-dialog-button"
-                onClick={() => void chooseOnExit("cancel")}
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </SectionCard>
   );
 }

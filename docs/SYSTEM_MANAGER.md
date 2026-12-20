@@ -38,8 +38,8 @@ Keeps the PC awake during long, expensive computer runs.
 - **Options (collapsible drawer):** "Let the screen turn off normally"
   (default: the screen stays on too), and an optional auto-off timer
   (1/2/4 hours) — see limits below.
-- **Closing the app while Awake is on** shows three choices: restore and
-  close / keep Awake on and close / cancel.
+- Closing the main window from any page keeps Awake on without prompting.
+  To restore the previous settings before closing, turn Awake off in System Manager.
 - **Honest limits:** Awake only blocks *automatic* sleep and screen-off.
   Clicking Sleep or shutting down still works; closing a laptop lid
   follows the Windows lid setting. The timer only runs while ERX Tools is

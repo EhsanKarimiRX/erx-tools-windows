@@ -1,6 +1,6 @@
 //! Tauri command layer for Awake: the managed runtime (R8: one Mutex every
-//! command and the background thread lock), the five commands, the 5-second
-//! reconcile thread (R4/R6), the close interception (R7) and best-effort
+//! command and the background thread lock), the four commands, the 5-second
+//! reconcile thread (R4/R6) and best-effort
 //! native notifications. All decisions live in `engine.rs`; this file only
 //! wires them to the app and keeps its word to the UI (no fake status).
 
@@ -14,7 +14,6 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use super::core::{AutoOffReason, AwakeOptions, AwakeStatus, RestoreReport};
 use super::engine::{self, ReconcileOutcome};
 use super::power::PowerBackend;
-use super::state_file;
 use crate::tools::ToolError;
 
 #[cfg(windows)]
@@ -344,60 +343,4 @@ pub fn awake_set_options(
     drop(inner);
     emit_changed(&app, &status);
     Ok(status)
-}
-
-/// The close-dialog decision (R7). Only the close flow uses this.
-#[tauri::command]
-pub fn awake_exit(
-    app: AppHandle,
-    runtime: State<AwakeRuntime>,
-    choice: String,
-) -> Result<(), ToolError> {
-    match choice.as_str() {
-        "restore_and_close" => {
-            let mut restore_incomplete: Option<String> = None;
-            {
-                let inner = runtime.lock().map_err(internal)?;
-                let dir = state_dir(&inner)?;
-                let backend = backend().map_err(internal)?;
-                match engine::disable(backend.as_ref(), &dir) {
-                    Ok((status, _report)) if status.state == "off" => {}
-                    Ok((_status, report)) => {
-                        restore_incomplete = Some(report.failed.join(" "));
-                    }
-                    Err(error) => restore_incomplete = Some(error),
-                }
-            }
-            if let Some(detail) = restore_incomplete {
-                // The user asked to close; the state file stays so the next
-                // launch retries the restore (R4). Say so before exiting.
-                notify(
-                    &app,
-                    "Awake could not restore every setting right now. ERX Tools will finish the restore the next time it starts.",
-                );
-                eprintln!("Awake restore on exit incomplete: {detail}");
-            }
-            app.exit(0);
-            Ok(())
-        }
-        "keep_and_close" => {
-            app.exit(0);
-            Ok(())
-        }
-        "cancel" => Ok(()),
-        other => Err(internal(format!("Unknown close choice '{other}'."))),
-    }
-}
-
-/// Quick "is Awake on?" check for the window-close interception (R7): a
-/// state file means Awake is on (reconcile handles stale files later).
-pub fn is_on_for_close_check(app: &AppHandle) -> bool {
-    let runtime = app.state::<AwakeRuntime>();
-    let Ok(inner) = runtime.inner.lock() else {
-        return false;
-    };
-    let Some(dir) = inner.state_dir.clone() else {
-        return false;
-    };
-    matches!(state_file::load(&state_file::state_path(&dir)), Ok(Some(_)))
 }

@@ -12,7 +12,7 @@ See the [Phase 2 security review and regression matrix](docs/releases/v0.5.7.md#
 
 ## Remaining device checks
 
-- Awake — verify physical idle, AC/battery transitions and suspend/resume on hardware. Compare with an already-open Windows Settings page and check both app exit choices.
+- Awake — verify physical idle, AC/battery transitions and suspend/resume on hardware. Compare with an already-open Windows Settings page.
 
 - Verify Secure Notes on hardware without TPM or Hello and restore a portable encrypted backup on a second Windows device. Check the default 20-copy limit and unavailable backup destinations on Windows.
 - Plan later v0.5 releases and v0.6.0 after v0.5.7.
