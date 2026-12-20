@@ -27,7 +27,7 @@ The added animations respect Windows' reduced-motion preference. See the [v0.5.8
 ## Screenshots
 
 <p align="center">
-  <img src="screenshots/home.png" alt="Home screen" width="720">
+  <img src="screenshots/home.png" alt="ERX Tools Home with Tile border glow visible between the tool tiles" width="720">
 </p>
 
 ## Tools
@@ -69,7 +69,9 @@ Recolor Windows folder icons in any color, with optional stripe or checker patte
 ### System Manager
 
 <p align="center">
-  <img src="screenshots/system-manager.png" alt="System Manager" width="720">
+  <img src="screenshots/system-manager.png" alt="System Manager Device Status card with example hardware" width="720">
+  <br>
+  <em>Device Status shown with example hardware and system data.</em>
 </p>
 
 Everyday Windows utilities in one panel. At the top, a read-only **device card** shows your processor, graphics card, RAM, drives, Windows version and battery health (or uptime on a PC without a battery). It is read again every time System Manager opens, changes nothing and sends nothing anywhere; whatever Windows does not report is shown as "Not reported". Below it:
