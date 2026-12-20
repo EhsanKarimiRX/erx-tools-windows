@@ -1,9 +1,10 @@
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import Banner from "./Banner";
 import type { BannerVariant } from "./Banner";
+import Collapsible from "./Collapsible";
 import InfoNote from "./InfoNote";
 import SectionCard from "./SectionCard";
 import WarnNote from "./WarnNote";
@@ -79,12 +80,17 @@ function PowerTable({ power }: { power: PowerSnapshot | null }) {
                 const key = `${setting}_${source}` as const;
                 const current = power?.current[key];
                 const original = power?.originals?.[key];
+                const currentText = timeoutText(current);
+                const previousText =
+                  original != null && original !== current ? `Was ${timeoutText(original)}` : null;
                 return (
-                  <td key={source} data-active={source === active}>
-                    {timeoutText(current)}
-                    {original != null && original !== current && (
-                      <small>Was {timeoutText(original)}</small>
-                    )}
+                  <td
+                    key={source}
+                    data-active={source === active}
+                    title={previousText ? `${currentText} ${previousText}` : currentText}
+                  >
+                    {currentText}
+                    {previousText && <small> {previousText}</small>}
                   </td>
                 );
               })}
@@ -92,14 +98,6 @@ function PowerTable({ power }: { power: PowerSnapshot | null }) {
           ))}
         </tbody>
       </table>
-    </div>
-  );
-}
-
-function AwakeNotice({ open, children }: { open: boolean; children: ReactNode }) {
-  return (
-    <div className="sm-awake-notice" data-open={open} inert={!open}>
-      <div>{children}</div>
     </div>
   );
 }
@@ -114,6 +112,7 @@ export default function AwakeSection() {
   const [banners, setBanners] = useState<BannerEntry[]>([]);
   const [options, setOptions] = useState<DrawerOptions>({ keepScreenOn: true, timerHours: 0 });
   const [optionsOpen, setOptionsOpen] = useState(false);
+  const optionsId = useId();
   const [busy, setBusy] = useState(false);
   const [nowUnix, setNowUnix] = useState(() => Math.floor(Date.now() / 1000));
 
@@ -305,11 +304,11 @@ export default function AwakeSection() {
         </div>
       )}
 
-      <AwakeNotice open={reportOpen}>
+      <Collapsible open={reportOpen} notice>
         {reportMessage && (
           <Banner variant="info" message={reportMessage} onDismiss={() => setReportOpen(false)} />
         )}
-      </AwakeNotice>
+      </Collapsible>
 
       <div className="sm-awake-toggle-row">
         <button
@@ -320,23 +319,24 @@ export default function AwakeSection() {
           className={`sm-switch ${isOn ? "sm-switch-on" : ""}`}
           onClick={() => void toggle()}
           disabled={status === null || busy}
+          data-checking={status === null}
         >
           <span className="sm-switch-knob" />
         </button>
         <span className="sm-awake-toggle-label">Keep PC awake</span>
         <span className="sm-awake-status" role="status">
-          {busy ? "Updating…" : !status ? "Checking…" : !power ? "Unverified" : isOn ? "On" : "Off"}
+          {!status ? "Checking…" : !power ? "Unverified" : isOn ? "On" : "Off"}
           {isOn && timerEndsAt !== null && ` · ${formatRemaining(timerEndsAt, nowUnix)}`}
         </span>
       </div>
 
       <PowerTable power={power} />
 
-      <AwakeNotice open={isOn}>
+      <Collapsible open={isOn} notice>
         <WarnNote>
           Awake stays on when you close ERX Tools. Turn it off here to restore your settings.
         </WarnNote>
-      </AwakeNotice>
+      </Collapsible>
 
       <div className="sm-awake-options">
         <button
@@ -344,11 +344,12 @@ export default function AwakeSection() {
           className="sm-awake-options-toggle"
           onClick={() => setOptionsOpen((open) => !open)}
           aria-expanded={optionsOpen}
+          aria-controls={optionsId}
         >
           {optionsOpen ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
           Options
         </button>
-        {optionsOpen && (
+        <Collapsible open={optionsOpen} id={optionsId}>
           <div className="sm-awake-options-body">
             <label className="sm-awake-check">
               <input
@@ -383,7 +384,7 @@ export default function AwakeSection() {
             </label>
             <p className="sm-note-info">If the timer expires while ERX Tools is closed, settings are restored the next time it opens.</p>
           </div>
-        )}
+        </Collapsible>
       </div>
 
       <InfoNote>

@@ -287,6 +287,35 @@
 }
 
 /* The "All hardware" list below the card uses the app theme. */
+.sic-more {
+  display: grid;
+  grid-template-rows: 0fr;
+  margin-block-end: calc(-1 * var(--sm-section-gap));
+  opacity: 0;
+  transition: grid-template-rows 300ms ease-in-out,
+    margin-block-end 300ms ease-in-out,
+    opacity 220ms ease;
+}
+
+.sic-more[data-open="true"] {
+  grid-template-rows: 1fr;
+  margin-block-end: 0;
+  opacity: 1;
+}
+
+.sic-more-content {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.sic-more-chevron {
+  transition: transform 200ms ease;
+}
+
+.sic-button[aria-expanded="true"] .sic-more-chevron {
+  transform: rotate(180deg);
+}
+
 .sic-more-group {
   display: flex;
   flex-direction: column;
@@ -331,6 +360,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .sic-more,
+  .sic-more-chevron {
+    transition: none;
+  }
+
   .sic-card,
   .sic-fx::before,
   .sic-fx::after {

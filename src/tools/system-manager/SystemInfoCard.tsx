@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { ChevronDown, ChevronUp, RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useId, useState } from "react";
+import { ChevronDown, RefreshCw } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import SectionCard from "./SectionCard";
 import type { SystemCardCell, SystemCardData } from "./system-info-types";
@@ -72,6 +72,7 @@ export default function SystemInfoCard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showMore, setShowMore] = useState(false);
+  const detailsId = useId();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -125,14 +126,11 @@ export default function SystemInfoCard() {
                     type="button"
                     className="sic-button"
                     aria-expanded={showMore}
+                    aria-controls={detailsId}
                     onClick={() => setShowMore((open) => !open)}
                   >
                     More
-                    {showMore ? (
-                      <ChevronUp size={13} aria-hidden="true" />
-                    ) : (
-                      <ChevronDown size={13} aria-hidden="true" />
-                    )}
+                    <ChevronDown size={13} className="sic-more-chevron" aria-hidden="true" />
                   </button>
                 )}
                 <button
@@ -156,20 +154,24 @@ export default function SystemInfoCard() {
         )}
       </div>
 
-      {showMore && card !== null && card.more.length > 0 && (
-        <SectionCard title="All hardware" subtitle="Everything Windows reported, one line per item.">
-          {card.more.map((group) => (
-            <div key={group.title} className="sic-more-group">
-              <h3 className="sic-more-title">{group.title}</h3>
-              {group.items.map((item, index) => (
-                <div key={`${group.title}-${index}`} className="sic-more-row">
-                  <span className="sic-more-name">{item.name}</span>
-                  {item.detail !== "" && <span className="sic-more-detail">{item.detail}</span>}
+      {hasMore && (
+        <div id={detailsId} className="sic-more" data-open={showMore} inert={!showMore}>
+          <div className="sic-more-content">
+            <SectionCard title="All hardware" subtitle="Everything Windows reported, one line per item.">
+              {card.more.map((group) => (
+                <div key={group.title} className="sic-more-group">
+                  <h3 className="sic-more-title">{group.title}</h3>
+                  {group.items.map((item, index) => (
+                    <div key={`${group.title}-${index}`} className="sic-more-row">
+                      <span className="sic-more-name">{item.name}</span>
+                      {item.detail !== "" && <span className="sic-more-detail">{item.detail}</span>}
+                    </div>
+                  ))}
                 </div>
               ))}
-            </div>
-          ))}
-        </SectionCard>
+            </SectionCard>
+          </div>
+        </div>
       )}
     </>
   );

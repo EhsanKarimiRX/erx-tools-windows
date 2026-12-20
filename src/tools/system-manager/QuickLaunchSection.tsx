@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
+import Collapsible from "./Collapsible";
 import InfoNote from "./InfoNote";
 import SectionCard from "./SectionCard";
 import type { QuickLaunchInfo } from "./types";
@@ -55,6 +56,9 @@ const ADMIN_SUFFIX = "Run as administrator";
 /** The ids that live below the divider (their status shows there). */
 const SHELL_IDS = new Set(SHELL_TILES.map((tile) => tile.id));
 
+type LaunchGroup = "tools" | "shells";
+type LaunchMessage = { text: string; isError: boolean };
+
 const PC_MANAGER_EXPLANATION =
   "Microsoft PC Manager is a Microsoft app that is not included with Windows. You can get it from the Microsoft Store.";
 
@@ -96,27 +100,31 @@ function TileButton({ tile, label, disabled, onOpen }: TileButtonProps) {
  * neutral "Cancelled", not an error. */
 export default function QuickLaunchSection() {
   const [info, setInfo] = useState<QuickLaunchInfo | null>(null);
-  const [status, setStatus] = useState<{ id: string; text: string; isError: boolean } | null>(
-    null,
-  );
+  const [messages, setMessages] = useState<Partial<Record<LaunchGroup, LaunchMessage>>>({});
+  const [activeGroup, setActiveGroup] = useState<LaunchGroup | null>(null);
   const [pcManagerExplaining, setPcManagerExplaining] = useState(false);
   const [storeFailed, setStoreFailed] = useState(false);
   const statusTimer = useRef<number | null>(null);
 
+  const showStatus = useCallback((id: string, text: string, isError: boolean) => {
+    const group = SHELL_IDS.has(id) ? "shells" : "tools";
+    setMessages((previous) => ({ ...previous, [group]: { text, isError } }));
+    setActiveGroup(group);
+    if (statusTimer.current !== null) window.clearTimeout(statusTimer.current);
+    statusTimer.current = isError ? null : window.setTimeout(() => {
+      setActiveGroup(null);
+      statusTimer.current = null;
+    }, 4_000);
+  }, []);
+
   useEffect(() => {
     invoke<QuickLaunchInfo>("quick_launch_info")
       .then(setInfo)
-      .catch((error) => setStatus({ id: "", text: errorText(error), isError: true }));
+      .catch((error) => showStatus("", errorText(error), true));
     return () => {
       if (statusTimer.current !== null) window.clearTimeout(statusTimer.current);
     };
-  }, []);
-
-  const flashStatus = useCallback((id: string, text: string, isError: boolean) => {
-    setStatus({ id, text, isError });
-    if (statusTimer.current !== null) window.clearTimeout(statusTimer.current);
-    statusTimer.current = window.setTimeout(() => setStatus(null), 4_000);
-  }, []);
+  }, [showStatus]);
 
   const open = useCallback(
     async (id: string, label: string) => {
@@ -133,19 +141,19 @@ export default function QuickLaunchSection() {
           id,
         });
         if (result.outcome === "cancelled") {
-          flashStatus(id, "Cancelled.", false);
+          showStatus(id, "Cancelled.", false);
         } else {
-          flashStatus(id, `${label} opened.`, false);
+          showStatus(id, `${label} opened.`, false);
         }
       } catch (error) {
         if (id === "pc_manager_store") {
           setStoreFailed(true);
         } else {
-          setStatus({ id, text: errorText(error), isError: true });
+          showStatus(id, errorText(error), true);
         }
       }
     },
-    [info, flashStatus],
+    [info, showStatus],
   );
 
   const pcManagerInstalled = info?.pcManager.installed ?? false;
@@ -157,16 +165,20 @@ export default function QuickLaunchSection() {
 
   const labelOf = (tile: Tile) => (tile.id === "pc_manager" ? pcManagerLabel : tile.label);
 
-  /** Status line for one of the two groups (the message sits directly
-   * under the button it belongs to, as before). */
-  const statusLine = (belowDivider: boolean) => {
-    if (status === null || SHELL_IDS.has(status.id) !== belowDivider) return null;
-    return status.isError ? (
-      <p className="sm-icon-row-error" role="alert">
-        {status.text}
-      </p>
-    ) : (
-      <p className="sm-ql-status">{status.text}</p>
+  const statusLine = (group: LaunchGroup) => {
+    // Keep each group's last message available while its row collapses.
+    const message = messages[group];
+    return (
+      <Collapsible open={activeGroup === group} notice>
+        {message && (
+          <p
+            className={message.isError ? "sm-icon-row-error" : "sm-ql-status"}
+            role={message.isError ? "alert" : "status"}
+          >
+            {message.text}
+          </p>
+        )}
+      </Collapsible>
     );
   };
 
@@ -201,7 +213,7 @@ export default function QuickLaunchSection() {
         </div>
       )}
 
-      {statusLine(false)}
+      {statusLine("tools")}
 
       <hr className="sm-ql-divider" />
 
@@ -222,11 +234,7 @@ export default function QuickLaunchSection() {
         ))}
       </div>
 
-      {info !== null && (
-        <p className="sm-ql-caption">Will start: {info.powershellLabel}</p>
-      )}
-
-      {statusLine(true)}
+      {statusLine("shells")}
 
       <InfoNote>
         The buttons above the line open a tool normally and need no administrator rights. The

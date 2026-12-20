@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useId, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
+import Collapsible from "./Collapsible";
 import InfoNote from "./InfoNote";
 import SectionCard from "./SectionCard";
 import type { CommandStep, CommandTip, TipShell } from "./commandTips";
@@ -149,6 +150,7 @@ function TipCard({ tip }: { tip: CommandTip }) {
  * headings; the five rarer commands live in a collapsed drawer. */
 export default function CommandTipsSection() {
   const [moreOpen, setMoreOpen] = useState(false);
+  const moreId = useId();
 
   return (
     <SectionCard
@@ -166,18 +168,18 @@ export default function CommandTipsSection() {
         className="sm-awake-options-toggle sm-tip-more-toggle"
         onClick={() => setMoreOpen((open) => !open)}
         aria-expanded={moreOpen}
-        aria-controls="sm-tip-more-body"
+        aria-controls={moreId}
       >
         {moreOpen ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
         More commands ({COMMAND_TIPS_MORE.length})
       </button>
-      {moreOpen && (
-        <div id="sm-tip-more-body" className="sm-tip-more-body sm-tip-list">
+      <Collapsible open={moreOpen} id={moreId}>
+        <div className="sm-tip-more-body sm-tip-list">
           {COMMAND_TIPS_MORE.map((tip) => (
             <TipCard key={tip.id} tip={tip} />
           ))}
         </div>
-      )}
+      </Collapsible>
 
       <InfoNote>These commands are only text. ERX Tools never runs them for you.</InfoNote>
     </SectionCard>
