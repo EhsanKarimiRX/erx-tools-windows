@@ -36,7 +36,8 @@ export default function BackupSettings({ busy, setBusy }: Props) {
 
   const keep = all ? null : Number(count);
   const invalid = keep !== null && (!Number.isInteger(keep) || keep < 1 || keep > 4294967295);
-  const dirty = view && view.keep !== keep;
+  const historyDisabled = busy || !view?.enabled;
+  const dirty = view?.enabled && view.keep !== keep;
 
   async function save(action: Parameters<typeof backupAction>[0]) {
     setWordsOpen(false);
@@ -83,18 +84,16 @@ export default function BackupSettings({ busy, setBusy }: Props) {
               <p>Older automatic copies are removed only after the new file is verified.</p>
             </div>
             <div className="nw-retain-controls">
-              <select aria-label="Backup retention" className="nw-select" disabled={busy}
+              <select aria-label="Backup retention" className="nw-select" disabled={historyDisabled}
                 value={all ? "all" : "latest"} onChange={e => setAll(e.target.value === "all")}>
                 <option value="latest">Keep latest</option>
                 <option value="all">Keep all</option>
               </select>
               {!all && <input type="number" className="nw-input" min={1} step={1}
-                aria-label="Number of backups to keep" value={count} disabled={busy}
+                aria-label="Number of backups to keep" value={count} disabled={historyDisabled}
                 aria-invalid={invalid} onChange={e => setCount(e.target.value)} />}
-              {dirty && view.configured && (
-                <button className="nw-button-primary" disabled={busy || invalid}
-                  onClick={() => void save({ type: "update", enabled: view.enabled, keep })}>Apply</button>
-              )}
+              <button className="nw-button-primary" disabled={historyDisabled || !dirty || invalid}
+                onClick={() => void save({ type: "update", enabled: view.enabled, keep })}>Apply</button>
             </div>
           </div>
           {invalid && <p className="nw-error" role="alert">Enter a whole number between 1 and 4,294,967,295.</p>}

@@ -10,11 +10,6 @@ Test and commit each phase separately. Record completed work in the release note
 
 See the [Phase 2 security review and regression matrix](docs/releases/v0.5.7.md#phase-2-security-review). Check cloud sync with a harmless positive control on two configured devices. Keep this separate from local clipboard history. Repeat affected checks when clipboard behavior changes.
 
-### Phase 4: Match Backup history controls to Automatic backups
-
-- In Secure Notes settings, disable the Backup history selector, count and Apply action until Automatic backups is enabled. Keep setup and re-enabling accessible.
-- When paused, preserve the saved retention choice and show it as disabled. Restore editing immediately after successful activation. Check first setup, pause, resume and restart with both mouse and keyboard.
-
 ### Phase 5: Review Awake in System Manager
 
 - Assess whether to improve or remove Awake. Compare the displayed state with actual Windows sleep and display behavior on battery and AC power.
