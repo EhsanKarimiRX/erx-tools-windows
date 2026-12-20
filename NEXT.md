@@ -7,6 +7,7 @@ Test and commit each phase separately. Record completed work in the release note
 ## v0.5.8
 
 1. **Smooth in-app notifications and alerts.** Showing a notification currently shifts the menu abruptly, which can disorient users. Evaluate two approaches: reveal inline notifications over about 0.5 seconds while animating the space they occupy, or show them as overlays at the top of the app so the menu stays in place.
+2. **Improve startup speed.** Reduce the time from opening the shortcut to seeing Home while preserving rendering performance and CPU and GPU usage.
 
 ## Remaining clipboard verification
 

@@ -13,7 +13,6 @@
     "windows": [
       {
         "title": "ERX Tools",
-        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --disable-direct-composition",
         "width": 1000,
         "height": 700,
         "minWidth": 800,
