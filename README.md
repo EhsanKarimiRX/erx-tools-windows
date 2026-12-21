@@ -226,8 +226,9 @@ ERX Tools is a product of one owner, who is not a professional programmer, built
 | **GPT 6 Luna**, in the ChatGPT agent | Consultant and prompt writer for v0.4.0 and v0.4.1: the same role as above. |
 | **GLM 5.3 Flash** (all of v0.3.0 and, by the owner's estimate, about 90% of the code of the earlier releases), **GLM 5.3** (the early stage) and **DeepSeek Flash** (about 3 to 6% of the code of the earlier releases), in Z Code (the z.ai desktop app) | The coding agents for the releases up to v0.3.0: wrote and tested the code by following those prompts. |
 | **DeepSeek Flash**, in Z Code (v0.4.0 and v0.4.1) and in OpenCode (v0.4.2) | The coding agent for these releases: wrote and tested the code by following the prompts. |
+| **GPT 6.2 Sol** and **GPT 6.3 Astra**, in Codex (v0.5.2 onward) | Served as both technical advisors and coding agents. They helped plan, implement, and test improvements, with much of their work focused on performance and the user interface. |
 
-So v0.4.0 and v0.4.1 were written with GPT 6 Luna as the consultant and DeepSeek Flash as the coding agent. v0.4.2 was written with Claude Sonnet 5.5 as the consultant and DeepSeek Flash as the coding agent.
+Through v0.5.1, the app built on the foundation established with Claude and Z Code, with DeepSeek Flash and GPT 6 Luna contributing in the roles described above.
 
 Built with [Tauri 2](https://tauri.app/), [React](https://react.dev/), TypeScript and Rust.
 
