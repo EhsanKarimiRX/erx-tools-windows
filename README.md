@@ -53,6 +53,11 @@ Convert images in batches (up to 200 files at a time) with live progress, cancel
 Create QR codes from text, links or Wi-Fi credentials. Sharp or rounded style, custom colors, optional logo in the center, export as PNG or SVG. The export size (256–4096 px, default 1080) is saved exactly as typed, the rounded style draws a rounded plate behind the logo, and Save uses a real Save dialog that always gives the file the right extension.
 
 ### Favicons
+
+<p align="center">
+  <img src="screenshots/Favicons.png" alt="Favicons tool previewing generated icon sizes" width="720">
+</p>
+
 Create a complete favicon package (favicon.ico, PNG icons, Apple touch icon, Android and maskable icons, web manifest, HTML snippet) from one logo image (PNG, JPEG, WebP, BMP, GIF, TIFF, ICO or SVG).
 
 ### Folder Icon Changer
